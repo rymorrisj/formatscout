@@ -8,7 +8,7 @@ Open an issue. Include the file type/platform involved and, if possible, a minim
 
 ## Adding a new DAT source or platform
 
-Include a sample of the DAT's `<header><name>` text in your PR description so the `_ERA_MARKERS` mapping in `formatscout/hashing/dat_parser.py` can be verified before merging. For example:
+Include a sample of the DAT's `<header><name>` text in your PR description so the `_PLATFORM_MARKERS` mapping in `formatscout/hashing/dat_parser.py` can be verified before merging. For example:
 
 ```xml
 <datafile>
@@ -22,7 +22,16 @@ Include a sample of the DAT's `<header><name>` text in your PR description so th
 </datafile>
 ```
 
-`_ERA_MARKERS` matches on substrings of that `<name>` text, most-specific first (see the ordering comment above it in `dat_parser.py`). A new platform string needs its own entry in that list, and the entry has to sit above any more general string it's a substring of (the same way `"playstation 3"` sits above the bare `"playstation"` marker).
+`_PLATFORM_MARKERS` matches on substrings of that `<name>` text, most-specific first (see the ordering comment above it in `dat_parser.py`). A new platform string needs its own entry in that list, and the entry has to sit above any more general string it's a substring of (the same way `"playstation 3"` sits above the bare `"playstation"` marker).
+
+## Releasing
+
+Releases are published by `.github/workflows/release.yml` through PyPI trusted publishing. There is no API token and nothing is uploaded by hand.
+
+1. Set the version in `pyproject.toml`, `formatscout/__init__.py` and `uv.lock`, add the `CHANGELOG.md` entry, and merge to `main`.
+2. Tag that commit `v<version>` and push the tag.
+
+Hash index releases use tags that start with `full_hash_` and must never start with `v`.
 
 ## Pull request expectations
 
