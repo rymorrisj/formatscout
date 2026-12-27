@@ -126,6 +126,12 @@ class TestWeakHashScope:
 # is_chd carve-out, md5/crc32 tiers must be skipped entirely for .chd
 # ---------------------------------------------------------------------------
 
+def _tagged_chd(tag: str | None, rawsha1: str) -> bytes:
+    from formatscout.tests.builders.chd import MetaEntry, build_chd
+    metadata = (MetaEntry(tag.encode("ascii"), b"\x00"),) if tag else ()
+    return build_chd(metadata=metadata, rawsha1=bytes.fromhex(rawsha1)).data
+
+
 class TestChdCarveOut:
     @pytest.mark.parametrize("version", [1, 3, 4, 6])
     def test_unsupported_version_is_unchecked_even_when_the_title_matches(self, tmp_path: Path, monkeypatch, version):
@@ -183,8 +189,30 @@ class TestChdCarveOut:
 
         result = _classify(chd_file, title="no title match either", platform="ps1")
 
-        assert result.status != "caution"
-        assert result.status == "not_in_index"
+        assert result.status == "unchecked"
+        assert [issue.code for issue in result.issues] == ["CHD_RAWSHA1_MISSING"]
+
+    @pytest.mark.parametrize("tag", ["CHCD", "CHTR", "CHT2", "CHGD", "CHGT"])
+    @pytest.mark.parametrize("indexed", [True, False])
+    def test_cd_and_gd_images_are_never_compared(self, tmp_path: Path, monkeypatch, tag: str, indexed: bool):
+        """The title matches, and once the header hash is even indexed: still unchecked."""
+        fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
+        chd_file = tmp_path / "game.chd"
+        chd_file.write_bytes(_tagged_chd(tag, fx.CHD_EMBEDDED_SHA1 if indexed else "ab" * 20))
+
+        result = _classify(chd_file, title=fx.TITLE_QUERY_ABOVE_THRESHOLD, platform="ps1")
+
+        assert (result.status, result.hash_kind, result.matched_title) == ("unchecked", None, None)
+        assert [issue.code for issue in result.issues] == ["CHD_NOT_COMPARABLE"]
+
+    @pytest.mark.parametrize("tag, status", [("DVD ", "mismatch"), (None, "unchecked")])
+    def test_only_a_dvd_image_can_mismatch(self, tmp_path: Path, monkeypatch, tag: str | None, status: str):
+        """A DVD image holds the plain ISO bytes, so its header hash is comparable."""
+        fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
+        chd_file = tmp_path / "game.chd"
+        chd_file.write_bytes(_tagged_chd(tag, "ab" * 20))
+
+        assert _classify(chd_file, title=fx.TITLE_QUERY_ABOVE_THRESHOLD, platform="ps1").status == status
 
 
 # ---------------------------------------------------------------------------

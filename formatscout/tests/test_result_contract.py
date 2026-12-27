@@ -736,7 +736,7 @@ class TestClassifyFields:
     def test_chd_without_rawsha1_records_issue(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
         result = _classify(_write(tmp_path / "g.chd", bytes(fx.build_chd_header())), "x", "ps1")
-        assert result.status == "not_in_index"
+        assert result.status == "unchecked"
         assert [issue.code for issue in result.issues] == ["CHD_RAWSHA1_MISSING"]
 
     def test_mismatch_carries_searched_platform(self, tmp_path: Path, monkeypatch):

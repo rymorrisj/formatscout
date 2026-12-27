@@ -6,7 +6,7 @@ from .index_errors import INDEX_UNAVAILABLE, IndexUnavailable
 from .index_path import coerce_index_path, resolve_index_path
 from .result import ClassifyResult, HashKind, Issue, IssueCode
 from .utils.text import one_line
-from .validators.chd_validator import extract_embedded_sha1, unsupported_version
+from .validators.chd_validator import detect_chd_platform, extract_embedded_sha1, unsupported_version
 
 __all__ = ["classify"]
 
@@ -33,8 +33,9 @@ def classify(
     FORMATSCOUT_INDEX_PATH / default-cache resolution (see index_path.py).
 
     status="unchecked" covers three cases, told apart by the issue code: an
-    OSError while hashing the file (HASH_FAILED), a CHD whose header version is
-    not 5 (CHD_VERSION_UNSUPPORTED), and an index that cannot be
+    OSError while hashing the file (HASH_FAILED), a CHD whose header hash cannot
+    be compared (CHD_VERSION_UNSUPPORTED, CHD_NOT_COMPARABLE or
+    CHD_RAWSHA1_MISSING), and an index that cannot be
     obtained or used (INDEX_UNAVAILABLE: offline mode, backoff, a failed
     download, an oversized or corrupt index; computed_sha1 is still set).
     With strict=True the last case raises IndexUnavailable instead. A
@@ -89,6 +90,15 @@ def classify(
     is_chd = path.suffix.lower() == ".chd"
     lookup_sha1 = computed_sha1
     sha1_kind: HashKind = "sha1"
+    container = detect_chd_platform(path).container if is_chd else None
+    if container in ("chd_cd", "chd_gd"):
+        # The header hash covers 2448 byte frames and padding, so it can never
+        # equal the per track hashes in the index. No hit and no miss means
+        # anything, and a title match must not turn into a mismatch.
+        return _chd_unchecked(
+            computed_sha1, issues, IssueCode.CHD_NOT_COMPARABLE,
+            "the header hash of a CD or GD-ROM CHD cannot be compared with per track index hashes",
+        )
     if is_chd:
         embedded = extract_embedded_sha1(path)
         if embedded is not None:
@@ -97,10 +107,9 @@ def classify(
         else:
             version = unsupported_version(path)
             if version is not None:
-                message = f"CHD header version {version} is not supported, only version 5 is read"
-                return ClassifyResult(
-                    status="unchecked", computed_sha1=computed_sha1, matched_title=None, similarity=None,
-                    reason=message, issues=(*issues, Issue(IssueCode.CHD_VERSION_UNSUPPORTED, message)),
+                return _chd_unchecked(
+                    computed_sha1, issues, IssueCode.CHD_VERSION_UNSUPPORTED,
+                    f"CHD header version {version} is not supported, only version 5 is read",
                 )
             issues.append(Issue(
                 IssueCode.CHD_RAWSHA1_MISSING, "no usable embedded rawsha1 in the CHD header, raw file sha1 looked up instead",
@@ -123,6 +132,14 @@ def classify(
             status="verified", computed_sha1=computed_sha1, matched_title=None, similarity=None,
             reason=f"sha1 match: {lookup_sha1}",
             matched_platform=_entry_platform(index[lookup_sha1]), hash_kind=sha1_kind, issues=tuple(issues),
+        )
+
+    if is_chd and sha1_kind == "sha1":
+        return _chd_unchecked(computed_sha1, issues, None, "the CHD has no usable embedded rawsha1 to compare")
+    if is_chd and container != "chd_dvd":
+        return _chd_unchecked(
+            computed_sha1, issues, IssueCode.CHD_NOT_COMPARABLE,
+            "the CHD has no recognised media tag, so its header hash may not be comparable with the index",
         )
 
     # A weak hit counts only when the entry's recorded size equals the file's
@@ -187,6 +204,17 @@ def classify(
         status="not_in_index", computed_sha1=computed_sha1, matched_title=None, similarity=None,
         reason="no sha1 match, no size-checked md5/crc32 match and no confident title match in hash_index.json",
         issues=tuple(issues),
+    )
+
+
+def _chd_unchecked(
+    computed_sha1: str, issues: list[Issue], code: IssueCode | None, message: str,
+) -> ClassifyResult:
+    """The "unchecked" result for a CHD with nothing valid to compare."""
+    added = () if code is None else (Issue(code, message),)
+    return ClassifyResult(
+        status="unchecked", computed_sha1=computed_sha1, matched_title=None, similarity=None,
+        reason=message, issues=(*issues, *added),
     )
 
 
