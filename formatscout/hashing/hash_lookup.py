@@ -79,10 +79,9 @@ _verified_default: dict[tuple[Path, int, int], bool] = {}
 
 # Provenance sidecar written next to the cache by a successful download:
 # "<cache name>.meta", JSON {version, sha256, size, mtime_ns, url}. Its
-# presence is what marks the cache as one *we* downloaded and pinned. A cache
-# file with no (valid) sidecar is treated as user-supplied, e.g. one built with
-# build_index.py and dropped at the cache path, and is never pin-checked,
-# hashed or quarantined for failing the pin.
+# presence is what marks the cache as one *we* downloaded, so a bad copy may be
+# moved aside. A cache file with no (valid) sidecar is treated as user-supplied:
+# it must still match the pin to be used, but it is never moved.
 _SIDECAR_SUFFIX = ".meta"
 _SIDECAR_VERSION = 1
 _MAX_SIDECAR_BYTES = 4096
@@ -515,6 +514,7 @@ def hash_file(path: Path) -> HashFileResult:
         crc32=format(crc & 0xFFFFFFFF, "08x"),
     )
 
+
 def weak_entry(table: dict[str, dict], digest: str, path: Path) -> dict | None:
     """The md5 or crc32 *table* entry for *digest*, but only when its recorded
     size equals the size of the file at *path*. An entry with no size, or a
@@ -527,7 +527,6 @@ def weak_entry(table: dict[str, dict], digest: str, path: Path) -> dict | None:
         return entry if type(size) is int and size == path.stat().st_size else None
     except OSError:
         return None
-
 
 
 def lookup(path: Path, index_path: Path) -> ScanResult | None:
@@ -777,9 +776,8 @@ def _cache_provenance_ok(path: Path, stat: os.stat_result, recorded: tuple[str, 
          recorded size, and the file hashes to the pin: accepted, and the
          sidecar is refreshed.
     Any other difference (different size, or same size but wrong hash) is a
-    modified or foreign file: no match. Content at rest is not re-hashed when
-    the identity matches; the download was pin-verified and the JSON parse
-    still guards against a truncated or garbled file.
+    modified or foreign file: no match. This only decides provenance: the
+    content itself is hashed against the pin on every read, see _parse_index().
     """
     sha256, size, mtime_ns = recorded
     if sha256 != _INDEX_SHA256:
@@ -795,7 +793,16 @@ def _cache_provenance_ok(path: Path, stat: os.stat_result, recorded: tuple[str, 
     return True
 
 
-def _parse_index(index_path: Path) -> tuple[dict, dict, dict]:
+def _left_in_place(exc: Exception, path: Path) -> IndexIntegrityError:
+    """The error for an unusable default cache file that we did not download."""
+    return IndexIntegrityError(
+        f"{exc}; {path} has no download record so it is treated as user-supplied and was "
+        "left in place. The default location only accepts the pinned index: delete the file "
+        "and retry to download it, or move it and set FORMATSCOUT_INDEX_PATH or index_path="
+    )
+
+
+def _parse_index(index_path: Path, *, pin: str | None = None) -> tuple[dict, dict, dict]:
     """(mtime_ns, size)-cached parse of *index_path* into (sha1, md5, crc32)
     indices. The cache holds one entry (see _index_cache): a different path
     or a changed mtime or size replaces it, but only once the new file has
@@ -804,8 +811,12 @@ def _parse_index(index_path: Path) -> tuple[dict, dict, dict]:
     stat'ed afterwards), the parsed index is returned but not cached, since
     it may not match either version of the file.
 
-    Refuses files over _MAX_INDEX_BYTES before json.load(). Raises
-    IndexIntegrityError for an oversized, non-JSON, or malformed file.
+    With *pin*, the bytes read must have that sha256. The same bytes are then
+    parsed, so the file cannot change between the check and the use.
+
+    Refuses files over _MAX_INDEX_BYTES before parsing. Raises
+    IndexIntegrityError for an oversized, non-JSON, or malformed file and for
+    a pin mismatch.
     """
     with _index_lock:
         stat = index_path.stat()
@@ -820,8 +831,16 @@ def _parse_index(index_path: Path) -> tuple[dict, dict, dict]:
             )
 
         try:
-            with index_path.open("r", encoding="utf-8") as fh:
-                index = json.load(fh)
+            with index_path.open("rb") as fh:
+                raw = fh.read(_MAX_INDEX_BYTES + 1)
+            if len(raw) > _MAX_INDEX_BYTES:
+                raise IndexIntegrityError(f"index file is over the {_MAX_INDEX_BYTES} byte limit")
+            if pin is not None and hashlib.sha256(raw).hexdigest() != pin:
+                raise IndexIntegrityError("index file does not match the pinned sha256")
+            text = raw.decode("utf-8")
+            del raw
+            index = json.loads(text)
+            del text
         except (ValueError, RecursionError) as exc:  # JSONDecodeError, UnicodeDecodeError
             raise IndexIntegrityError(f"index file is not valid JSON ({exc})") from exc
         if not isinstance(index, dict):
@@ -856,7 +875,7 @@ def _parse_index(index_path: Path) -> tuple[dict, dict, dict]:
 def _prepare_default_index(path: Path, fetch_opts: dict[str, Any] | None = None) -> tuple[bool, bool]:
     """Everything _load_default_index() does before parsing: download a missing
     default cache and decide whether the file there is "managed" (we downloaded
-    it, so it is pin-checked and may be quarantined) or user-supplied. Returns
+    it, so it may be quarantined) or user-supplied. Returns
     (managed, fresh). Never parses the index. See _load_default_index() for
     the rules.
     """
@@ -890,18 +909,17 @@ def _prepare_default_index(path: Path, fetch_opts: dict[str, Any] | None = None)
 
 
 def _load_default_index(path: Path, fetch_opts: dict[str, Any] | None = None) -> tuple[dict, dict, dict]:
-    """Load the default cache, checking provenance only if we downloaded it.
+    """Load the default cache, which must match the pin on every read.
 
     A file with a valid sidecar (written by our download) is "managed": once
     per process per (path, size, mtime_ns) it is compared with the sidecar
     and the pin (see _cache_provenance_ok); a mismatch quarantines it and
     refetches under the normal backoff rules. A file with no usable sidecar is
-    user-supplied (for example one built with build_index.py): it gets only
-    the size cap and JSON validity checks, is never hashed for the pin, and is
-    never quarantined; if it is unusable the error says to delete it.
+    user-supplied: it is used if it matches the pin, and otherwise raises
+    IndexIntegrityError and stays where it is.
 
-    A freshly downloaded file is pin-verified by the download itself. A
-    managed file that fails to parse is quarantined and refetched.
+    A managed file that fails the pin or does not parse is quarantined and
+    refetched.
 
     *fetch_opts* (timeout / max_download_bytes) is passed through to every
     download this load triggers.
@@ -910,14 +928,10 @@ def _load_default_index(path: Path, fetch_opts: dict[str, Any] | None = None) ->
     managed, fresh = _prepare_default_index(path, opts)
 
     try:
-        return _parse_index(path)
+        return _parse_index(path, pin=_INDEX_SHA256)
     except IndexIntegrityError as exc:
         if not managed:
-            raise IndexIntegrityError(
-                f"{exc}; {path} has no download record so it is treated as "
-                "user-supplied and was left in place: fix it, or delete it and "
-                "retry to download the pinned index"
-            ) from exc
+            raise _left_in_place(exc, path) from exc
         _quarantine(path)
         if fresh:
             # A pin-verified download that does not parse would just repeat on
@@ -927,7 +941,7 @@ def _load_default_index(path: Path, fetch_opts: dict[str, Any] | None = None) ->
     _fetch_default_index(**opts)
     _mark_verified(path)  # the refetch was pin-verified by the download itself
     try:
-        return _parse_index(path)
+        return _parse_index(path, pin=_INDEX_SHA256)
     except IndexIntegrityError:
         _quarantine(path)
         _record_fetch_failure()
@@ -945,8 +959,8 @@ def load_index(
     public formatscout.__init__ surface.
 
     Only the default cache location (see default_index_path()) is managed:
-    a missing file there is downloaded, and a file with our download's
-    provenance sidecar is checked against the pin. Every other path is
+    a missing file there is downloaded, and any file there must match the
+    pin. Every other path is
     user-supplied: trusted as-is subject to the size cap and JSON validity,
     never downloaded to, never pin-checked, never quarantined, and a sidecar
     next to it is ignored. *timeout* and *max_download_bytes* (per-socket
@@ -1004,8 +1018,8 @@ def validate_index_file(
     ensure_index().
 
     Same path rules as load_index(). The default cache is downloaded when
-    missing and, when it carries our sidecar, pin-checked (and quarantined and
-    refetched if modified); any other path is user-supplied, never downloaded
+    missing and hashed against the pin (a modified download is quarantined and
+    refetched, any other mismatch raises); any other path is user-supplied, never downloaded
     to, pin-checked or moved. Both must exist, be readable and be within the
     256 MiB load cap. JSON validity is NOT checked here: a corrupt or
     non-object file is only found by the first load_index() (so for a managed
@@ -1021,17 +1035,17 @@ def validate_index_file(
             if value is not None
         }
         try:
-            managed, _fresh = _prepare_default_index(index_path, fetch_opts)
+            managed, fresh = _prepare_default_index(index_path, fetch_opts)
             try:
                 _check_readable_within_cap(index_path)
+                if not fresh and _sha256_file(index_path) != _INDEX_SHA256:
+                    raise IndexIntegrityError("index file does not match the pinned sha256")
             except IndexIntegrityError as exc:
-                if managed:
-                    raise
-                raise IndexIntegrityError(
-                    f"{exc}; {index_path} has no download record so it is treated as "
-                    "user-supplied and was left in place: fix it, or delete it and "
-                    "retry to download the pinned index"
-                ) from exc
+                if not managed:
+                    raise _left_in_place(exc, index_path) from exc
+                _quarantine(index_path)
+                _fetch_default_index(**fetch_opts)
+                _mark_verified(index_path)
         except IndexUnavailable:
             raise
         except FileNotFoundError as exc:

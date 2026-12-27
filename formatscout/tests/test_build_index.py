@@ -65,6 +65,7 @@ class TestBuildIndexMain:
         assert entry["source"] == "sample"
         assert entry["md5"] == "b" * 32
         assert entry["crc32"] == "deadbeef"
+        assert entry["size"] is None
 
     def test_rom_with_no_sha1_is_not_indexed(self, tmp_path: Path, monkeypatch):
         """md5/crc32-only records parse cleanly (dat_parser.py's own job)
@@ -139,7 +140,6 @@ class TestBuildIndexRuntimeHint:
         assert f"Runtime reads:   {hash_lookup.default_index_path()}" in out
         assert "FORMATSCOUT_INDEX_PATH" in out
         assert "index_path=" in out
-        assert "--output" in out
 
     def test_runtime_path_follows_the_environment_variable(self, tmp_path: Path, monkeypatch, capsys):
         output = tmp_path / "mine.json"
@@ -172,49 +172,22 @@ class TestBuildIndexRuntimeHint:
         assert "FORMATSCOUT_INDEX_PATH" in lines[1]
 
 
-class TestBuildIndexCacheSidecar:
-    """Writing to the cache path must not leave the stale download sidecar
-    behind, or the user-built index would be quarantined as a modified
-    managed file."""
-
-    def _stale_managed_cache(self) -> Path:
+class TestBuildIndexCacheLocation:
+    def test_refuses_to_write_to_the_default_cache(self, tmp_path: Path, monkeypatch):
+        """Only the pinned download is accepted there, so nothing is touched."""
         from formatscout.hashing import hash_lookup
 
         cache = hash_lookup.default_index_path()
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text("{}", encoding="utf-8")
-        stat = cache.stat()
-        hash_lookup._write_sidecar(cache, "0" * 64, stat.st_size, stat.st_mtime_ns)
-        assert hash_lookup._sidecar_path(cache).exists()
-        return cache
 
-    def test_stale_sidecar_is_removed_and_the_built_index_is_not_quarantined(self, tmp_path: Path, monkeypatch):
-        from formatscout.hashing import hash_lookup
+        with pytest.raises(SystemExit):
+            _run_main(monkeypatch, [
+                "build_index.py", "--dats", str(_dats(tmp_path)), "--output", str(cache), "--rebuild",
+            ])
 
-        cache = self._stale_managed_cache()
-
-        _run_main(monkeypatch, [
-            "build_index.py", "--dats", str(_dats(tmp_path)), "--output", str(cache), "--rebuild",
-        ])
-
-        assert not hash_lookup._sidecar_path(cache).exists()
-        # Loads as a user-supplied file: no quarantine, and (conftest's fetch
-        # stub would fail the test) no download.
-        index, _md5, _crc = hash_lookup.load_index(cache)
-        assert list(index) == ["a" * 40]
-        assert not cache.with_name(cache.name + ".corrupt").exists()
-
-    def test_without_a_sidecar_nothing_extra_happens(self, tmp_path: Path, monkeypatch):
-        from formatscout.hashing import hash_lookup
-
-        cache = hash_lookup.default_index_path()
-
-        _run_main(monkeypatch, [
-            "build_index.py", "--dats", str(_dats(tmp_path)), "--output", str(cache), "--rebuild",
-        ])
-
-        assert cache.exists()
-        assert not hash_lookup._sidecar_path(cache).exists()
+        assert [p.name for p in cache.parent.iterdir()] == [cache.name]
+        assert cache.read_text(encoding="utf-8") == "{}"
 
     def test_a_sidecar_next_to_any_other_output_is_not_touched(self, tmp_path: Path, monkeypatch):
         from formatscout.hashing import hash_lookup
@@ -228,34 +201,3 @@ class TestBuildIndexCacheSidecar:
         ])
 
         assert hash_lookup._sidecar_path(output).exists()
-
-    def test_failed_build_keeps_the_cache_and_its_sidecar(self, tmp_path: Path, monkeypatch):
-        from formatscout.hashing import hash_lookup
-
-        cache = self._stale_managed_cache()
-
-        with pytest.raises(SystemExit):
-            _run_main(monkeypatch, [
-                "build_index.py", "--dats", str(tmp_path / "missing"), "--output", str(cache),
-            ])
-
-        assert hash_lookup._sidecar_path(cache).exists()
-        assert cache.read_text(encoding="utf-8") == "{}"
-
-    def test_sidecar_removal_failure_aborts_before_the_index_is_replaced(self, tmp_path: Path, monkeypatch):
-        from formatscout.hashing import build_index
-
-        cache = self._stale_managed_cache()
-
-        def _fail(output_path):
-            raise PermissionError("sidecar is locked")
-
-        monkeypatch.setattr(build_index, "_remove_stale_sidecar", _fail)
-
-        with pytest.raises(PermissionError):
-            _run_main(monkeypatch, [
-                "build_index.py", "--dats", str(_dats(tmp_path)), "--output", str(cache), "--rebuild",
-            ])
-
-        assert cache.read_text(encoding="utf-8") == "{}"
-        assert not list(cache.parent.glob("*.tmp"))

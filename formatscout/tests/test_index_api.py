@@ -324,6 +324,16 @@ class TestEnsureIndexDefaultCache:
         assert ensure_index(env.index_path) == env.index_path
         assert env.opener.calls == 1
 
+    def test_tampering_that_keeps_size_and_mtime_is_caught(self, env: _Env):
+        tampered = _PAYLOAD[:-1] + b" "
+        _install_managed(env, tampered)
+
+        assert ensure_index() == env.index_path
+
+        assert env.opener.calls == 1
+        assert env.index_path.with_name("hash_index.json.corrupt").read_bytes() == tampered
+        assert env.index_path.read_bytes() == _PAYLOAD
+
     def test_modified_managed_cache_is_quarantined_and_redownloaded(self, env: _Env):
         _install_managed(env)
         env.index_path.write_bytes(b"{ tampered")
@@ -334,11 +344,12 @@ class TestEnsureIndexDefaultCache:
         assert env.index_path.with_name("hash_index.json.corrupt").read_bytes() == b"{ tampered"
         assert env.index_path.read_bytes() == _PAYLOAD
 
-    def test_user_supplied_cache_without_sidecar_is_left_alone(self, env: _Env):
+    def test_user_supplied_cache_is_refused_and_left_in_place(self, env: _Env):
         _user_index(env.index_path)
         before = env.index_path.read_bytes()
 
-        assert ensure_index() == env.index_path
+        with pytest.raises(IndexIntegrityError, match="user-supplied"):
+            ensure_index()
 
         assert env.opener.calls == 0
         assert env.index_path.read_bytes() == before
@@ -679,7 +690,9 @@ class TestUncheckedAndStrict:
         classified = _classify_module.classify(game, "t", "ps1", index_path=missing, strict=True)
         assert classified.status == "not_in_index"
         assert [issue.code for issue in classified.issues] == ["INDEX_MISSING"]
-        assert _verify_module.verify(game, _SHA1, index_path=missing, strict=True).status == "not_in_index"
+        verified = _verify_module.verify(game, _SHA1, index_path=missing, strict=True)
+        assert verified.status == "not_in_index"
+        assert [issue.code for issue in verified.issues] == ["INDEX_MISSING"]
 
     def test_unreadable_file_keeps_its_existing_behavior(self, tmp_path: Path):
         missing_file = tmp_path / "gone.bin"
@@ -729,9 +742,9 @@ class TestUncheckedAndStrict:
         assert scan.issues[0].message in scan.warnings
         assert scan.issues[0].message.startswith("hash index unavailable: ")
 
-    def test_missing_custom_index_stays_quiet_in_detect(self, tmp_path: Path):
+    def test_missing_custom_index_is_reported_by_detect(self, tmp_path: Path):
         scan = _detector.detect(_game(tmp_path, fx.NES_HEADER_BLOB), index_path=tmp_path / "nowhere" / "x.json")
 
         assert scan.era == "nes"
-        assert scan.issues == ()  # a missing custom index is not a failure
+        assert [issue.code for issue in scan.issues] == ["INDEX_MISSING"]
         assert not any(w.startswith("hash index unavailable") for w in scan.warnings)

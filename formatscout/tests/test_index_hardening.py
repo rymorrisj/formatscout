@@ -446,11 +446,11 @@ class TestLoadVerification:
         real_parse = hash_lookup._parse_index
         parse_calls: list[Path] = []
 
-        def _flaky_parse(path: Path):
+        def _flaky_parse(path: Path, **kwargs):
             parse_calls.append(path)
             if len(parse_calls) == 1:
                 raise _IndexCorruptError("simulated corruption")
-            return real_parse(path)
+            return real_parse(path, **kwargs)
 
         monkeypatch.setattr(hash_lookup, "_parse_index", _flaky_parse)
 
@@ -486,7 +486,7 @@ class TestLoadVerification:
         env.cache_dir.mkdir(parents=True)
         env.index_path.write_bytes(_PAYLOAD)
 
-        def _vanished(path: Path):
+        def _vanished(path: Path, **kwargs):
             raise FileNotFoundError("quarantined by another process")
 
         monkeypatch.setattr(hash_lookup, "_parse_index", _vanished)
@@ -510,7 +510,7 @@ class TestLoadVerification:
 
         assert env.opener.calls == 1  # one refetch, then backoff
 
-    def test_matching_identity_is_never_hashed(self, env: _Env):
+    def test_matching_identity_needs_no_separate_provenance_hash(self, env: _Env):
         _install_managed(env)
 
         hash_lookup.load_index(env.index_path)
@@ -665,28 +665,44 @@ class TestProvenanceSidecar:
         assert not env.index_path.exists()
         assert not env.sidecar.exists()
 
-    def test_no_sidecar_means_user_supplied_and_is_never_quarantined(self, env: _Env):
+    def test_no_sidecar_mismatch_is_refused_and_never_quarantined(self, env: _Env):
         custom = json.dumps({"abc": {"title": "Mine", "era": "ps1"}}).encode("utf-8")
         assert _sha256(custom) != hash_lookup._INDEX_SHA256
         env.cache_dir.mkdir(parents=True)
         env.index_path.write_bytes(custom)
 
-        index, _md5, _crc = hash_lookup.load_index(env.index_path)
+        with pytest.raises(_IndexCorruptError, match="user-supplied"):
+            hash_lookup.load_index(env.index_path)
 
-        assert index == {"abc": {"title": "Mine", "era": "ps1"}}
         assert env.sha_calls == []
         assert env.opener.calls == 0
         assert env.index_path.read_bytes() == custom
         assert env.names() == ["hash_index.json"]  # no .corrupt, no sidecar invented
 
-    def test_user_supplied_index_built_with_build_index_loads_unverified(self, env: _Env):
+    def test_no_sidecar_copy_of_the_pinned_index_loads(self, env: _Env):
         env.cache_dir.mkdir(parents=True)
-        env.index_path.write_bytes(json.dumps(fx.build_synthetic_index()).encode("utf-8") + b"\n")
+        env.index_path.write_bytes(_PAYLOAD)
 
         index, _md5, _crc = hash_lookup.load_index(env.index_path)
 
-        assert index == fx.build_synthetic_index()
-        assert env.sha_calls == [] and env.opener.calls == 0
+        assert index == json.loads(_PAYLOAD)
+        assert env.opener.calls == 0 and env.names() == ["hash_index.json"]
+
+    def test_tampering_that_keeps_size_and_mtime_is_caught_on_every_read(self, env: _Env):
+        """The sidecar still matches, only the content hash can tell."""
+        tampered = _PAYLOAD[:-1] + b" "
+        _install_managed(env)
+        hash_lookup.load_index(env.index_path)
+        hash_lookup._index_cache.clear()  # same process, a second read
+        st = env.index_path.stat()
+        env.index_path.write_bytes(tampered)
+        os.utime(env.index_path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+        index, _md5, _crc = hash_lookup.load_index(env.index_path)
+
+        assert index == json.loads(_PAYLOAD)
+        assert env.opener.calls == 1
+        assert env.index_path.with_name("hash_index.json.corrupt").read_bytes() == tampered
 
     def test_user_supplied_invalid_json_is_reported_and_left_in_place(self, env: _Env):
         env.cache_dir.mkdir(parents=True)
@@ -715,9 +731,9 @@ class TestProvenanceSidecar:
         env.index_path.write_bytes(custom)
         env.sidecar.write_bytes(sidecar_bytes)
 
-        index, _md5, _crc = hash_lookup.load_index(env.index_path)
+        with pytest.raises(_IndexCorruptError, match="user-supplied"):
+            hash_lookup.load_index(env.index_path)
 
-        assert index == {"abc": {"title": "Mine", "era": "ps1"}}
         assert env.opener.calls == 0 and env.sha_calls == []
         assert env.index_path.read_bytes() == custom  # not quarantined
         assert env.sidecar.read_bytes() == sidecar_bytes  # no writes on the read path
