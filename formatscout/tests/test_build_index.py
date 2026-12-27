@@ -60,8 +60,8 @@ class TestBuildIndexMain:
         assert list(index.keys()) == ["a" * 40]
         entry = index["a" * 40]
         assert entry["title"] == "Sample Game (USA)"
-        assert entry["platform"] == "Sony - PlayStation"
-        assert entry["era"] == "ps1"
+        assert entry["platform_name"] == "Sony - PlayStation"
+        assert entry["platform"] == "ps1"
         assert entry["source"] == "sample"
         assert entry["md5"] == "b" * 32
         assert entry["crc32"] == "deadbeef"

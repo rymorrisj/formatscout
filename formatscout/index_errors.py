@@ -4,6 +4,8 @@ Kept free of other package imports so hashing/hash_lookup.py (which raises
 them) and index.py (which re-exports them) can both import it without a cycle.
 """
 
+__all__ = ["IndexIntegrityError", "IndexUnavailable"]
+
 # Issue.code attached to a result when the hash index could not be obtained or
 # used (detect(): next to the "hash index unavailable" warning; classify() and
 # verify(): on the "unchecked" result).

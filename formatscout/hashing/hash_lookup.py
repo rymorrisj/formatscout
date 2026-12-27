@@ -17,6 +17,8 @@ from ..index_errors import IndexIntegrityError, IndexUnavailable
 from ..result import HashFileResult, Method, ScanResult, Status
 from ..validators.chd_validator import extract_embedded_sha1
 
+__all__ = ["hash_file"]
+
 log = logging.getLogger(__name__)
 
 _CHUNK = 65536
@@ -598,14 +600,13 @@ def _hit(
 ) -> ScanResult:
     """ScanResult for an index hit on *entry*.
 
-    platform is the entry's own "era" value and platform_name its "platform"
-    string (the index file keeps its original key names). *proof* says whether this hash
+    platform and platform_name are the entry's own values. *proof* says whether this hash
     kind identifies the file (only a sha1 of the file's own bytes) or is a
     claim or hint (CHD header rawsha1, md5, crc32); it makes the result
     authoritative only when the entry has a platform. An entry without one (such as
     the unmapped "IBM - PC compatible" bucket) is "unsupported".
     """
-    platform = entry.get("era")
+    platform = entry.get("platform")
     authoritative = proof and platform is not None
     if platform is None:
         status = Status.UNSUPPORTED
@@ -613,7 +614,7 @@ def _hit(
         status = Status.IDENTIFIED if authoritative else Status.GUESS
     return ScanResult(
         title=entry.get("title"),
-        platform_name=entry.get("platform"),
+        platform_name=entry.get("platform_name"),
         platform=platform,
         confidence=confidence,
         reason=reason,
@@ -852,6 +853,10 @@ def _parse_index(index_path: Path, *, pin: str | None = None) -> tuple[dict, dic
         for entry in index.values():
             if not isinstance(entry, dict):
                 raise IndexIntegrityError("index file has a non-object entry")
+            if "era" in entry:
+                raise IndexIntegrityError(
+                    "index file uses the format from before 1.0 (an era key), rebuild it with build_index"
+                )
             md5 = entry.get("md5")
             if md5 and md5 not in md5_index:
                 md5_index[md5] = entry

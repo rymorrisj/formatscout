@@ -46,7 +46,7 @@ _PLATFORM_MARKERS: list[tuple[str, str]] = [
 # - Redump's single PC disc category covers DOS and Windows 95/98/XP
 #   together. The header name alone cannot separate those platforms.
 # - Any blanket mapping, "dos" included, would let a confidence=1.0 hash
-#   match silently mislabel a Windows-era title.
+#   match silently mislabel a Windows title.
 # - Falling through to platform=None is the safe default until a per-title
 #   strategy exists (inspecting individual game entries, not the shared
 #   header name).
@@ -146,8 +146,8 @@ def parse_dat(path: Path) -> list[dict]:
 
             record: dict = {
                 "title": game_name,
-                "platform": platform_name,
-                "era": _resolve_platform(platform_name),
+                "platform_name": platform_name,
+                "platform": _resolve_platform(platform_name),
                 "source": source,
             }
             size = rom.get("size") or ""

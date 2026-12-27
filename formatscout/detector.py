@@ -14,43 +14,14 @@ from .exe_detect import detect_exe
 from .directory_detect import detect_directory
 from .utils.text import one_line as _one_line
 
+__all__ = ["detect"]
+
 # Override hook for the index path (None: explicit argument, then
 # FORMATSCOUT_INDEX_PATH, then the default cache; see index_path.py). The test
 # suite points it at a tmp path; leave it None in application code.
 _INDEX_PATH: Path | None = None
 
 log = logging.getLogger(__name__)
-
-
-# ── requires_install heuristic ───────────────────────────────────────────────
-# Heuristic, may need tuning post-beta. Covers DOS-era raw .iso/.cue media,
-# small .img floppy images, and installer-only DOS directories.
-
-def _compute_requires_install(path: Path, platform: str | None) -> bool:
-    if platform != "dos":
-        return False
-    if path.is_file():
-        suffix = path.suffix.lower()
-        if suffix in {".iso", ".cue"}:
-            return True
-        if suffix == ".img":
-            try:
-                return path.stat().st_size < 2 * 1024 * 1024
-            except OSError:
-                return False
-        return False
-    if path.is_dir():
-        from .utils.blocklist import is_blocked
-        try:
-            exes = [
-                e for e in path.iterdir()
-                if e.is_file() and e.suffix.lower() in {".exe", ".com", ".bat"}
-            ]
-            if exes and all(is_blocked(e.stem) for e in exes):
-                return True
-        except OSError:
-            pass
-    return False
 
 
 # ── md5/crc32/CHD header claim corroboration ─────────────────────────────────
@@ -304,7 +275,7 @@ def detect(
             warnings=[str(exc)],
             status=Status.ERROR,
             method=Method.NONE,
-            issues=(Issue("UNEXPECTED_ERROR", _one_line(f"{type(exc).__name__}: {exc}")),),
+            issues=(Issue(IssueCode.UNEXPECTED_ERROR, _one_line(f"{type(exc).__name__}: {exc}")),),
         )
 
 
@@ -339,7 +310,6 @@ def _detect(
                 if result.method in _WEAK_HASH_METHODS:
                     weak_hit = result
                 else:
-                    result.requires_install = _compute_requires_install(path, result.platform)
                     return result
         except IndexUnavailable as exc:
             # The index itself could not be obtained or trusted: surface it on
@@ -381,13 +351,12 @@ def _detect(
     if resolved_index is not None and _wants_title_resolution(path, result):
         result = _resolve_container_by_title(path, result, resolved_index)
 
-    result.requires_install = _compute_requires_install(path, result.platform)
     if index_warning is not None and index_warning not in result.warnings:
         result.warnings.append(index_warning)
     if index_warning is not None and all(issue.code != INDEX_UNAVAILABLE for issue in result.issues):
         result.issues += (Issue(INDEX_UNAVAILABLE, index_warning),)
     if index_missing:
-        result.issues += (Issue("INDEX_MISSING", "index file not found, hash tier skipped"),)
+        result.issues += (Issue(IssueCode.INDEX_MISSING, "index file not found, hash tier skipped"),)
     return result
 
 
@@ -488,7 +457,7 @@ def _detect_file(path: Path, dir_cache: dict[Path, list[Path]] | None = None) ->
             if path.stat().st_size < CD_SIZE_THRESHOLD_BYTES:
                 return ScanResult(
                     title=None, platform_name=None, platform="dos", confidence=0.35,
-                    reason="file extension .img under 800 MB suggests DOS-era image",
+                    reason="file extension .img under 800 MB suggests a DOS image",
                     warnings=["low confidence: platform inferred from extension and size only"],
                     method=Method.SIZE_HEURISTIC, authoritative=False,
                 )

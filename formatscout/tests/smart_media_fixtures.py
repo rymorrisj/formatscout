@@ -2,8 +2,7 @@
 
 Not a test module itself (no test_ prefix, nothing here is collected by pytest).
 Plain helper functions/constants, imported directly (`from formatscout.tests
-import smart_media_fixtures as fx`) by every test module in this folder except
-test_blocklist.py, which needs no synthetic byte fixtures. This follows the
+import smart_media_fixtures as fx`) by the test modules in this folder. This follows the
 package's existing convention of a plain importable helper module plus local
 per-test-file imports of the code under test, rather than a shared conftest.py.
 
@@ -115,7 +114,7 @@ PLATFORM_NONE_TRAP_TITLE = "Untracked PC Game (USA)"
 def build_synthetic_index() -> dict[str, dict]:
     """Raw dict matching hash_index.json's real schema (verified against
     hash_lookup.py/classify.py and a handful of real entries):
-    {sha1_hex: {title, platform, era, source, md5?, crc32?, size?}}.
+    {sha1_hex: {title, platform_name, platform, source, md5?, crc32?, size?}}.
 
     Exactly 5 entries:
       1. sha1-only, no md5/crc32 keys at all (mirrors a real record sourced
@@ -144,14 +143,14 @@ def build_synthetic_index() -> dict[str, dict]:
     return {
         verified_hashes["sha1"]: {
             "title": "Synthetic Verified Game (USA)",
-            "platform": "Sony PlayStation",
-            "era": "ps1",
+            "platform_name": "Sony PlayStation",
+            "platform": "ps1",
             "source": "synthetic-fixture",
         },
         CAUTION_ENTRY_SHA1: {
             "title": "Synthetic Caution Game (USA)",
-            "platform": "Sony PlayStation",
-            "era": "ps1",
+            "platform_name": "Sony PlayStation",
+            "platform": "ps1",
             "source": "synthetic-fixture",
             "md5": caution_md5_hashes["md5"],
             "crc32": caution_crc32_hashes["crc32"],
@@ -159,20 +158,20 @@ def build_synthetic_index() -> dict[str, dict]:
         },
         CHD_EMBEDDED_SHA1: {
             "title": "Synthetic CHD Disc (USA)",
-            "platform": "Sega Dreamcast",
-            "era": "dreamcast",
+            "platform_name": "Sega Dreamcast",
+            "platform": "dreamcast",
             "source": "synthetic-fixture",
         },
         TITLE_MATCH_ENTRY_SHA1: {
             "title": TITLE_MATCH_INDEXED_TITLE,
-            "platform": "Sony PlayStation",
-            "era": "ps1",
+            "platform_name": "Sony PlayStation",
+            "platform": "ps1",
             "source": "synthetic-fixture",
         },
         PLATFORM_NONE_TRAP_SHA1: {
             "title": PLATFORM_NONE_TRAP_TITLE,
+            "platform_name": None,
             "platform": None,
-            "era": None,
             "source": "synthetic-fixture",
         },
     }
@@ -501,7 +500,7 @@ DOS_PUBLISHERS = (
 #                               rom.get("crc32")
 # One record is produced per <rom>, not per <game>. A <game> with two <rom>
 # children (a real multi-track Redump shape) yields two records sharing the
-# same title/platform/era/source.
+# same title/platform_name/platform/source.
 # ---------------------------------------------------------------------------
 
 def build_dat_xml(

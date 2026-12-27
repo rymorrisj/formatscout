@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .constants import DIRECTORY_DEPTH2_SCAN_CAP_ENTRIES
 from .exe_detect import _classify_pe_header
-from .result import Candidate, Issue, Method, ScanResult, Status, null_scan_result, tier_for_confidence
+from .result import Candidate, Issue, IssueCode, Method, ScanResult, Status, null_scan_result, tier_for_confidence
 from .utils.pointer_file import read_capped_lines
 from .utils.safe_path import rejection_warning, resolve_pointer
 
@@ -52,7 +52,7 @@ def _detect_from_autorun(root: Path) -> ScanResult:
         if resolution.status == "rejected":
             message = rejection_warning(exe_rel, resolution.reason or "rejected")
             _null.warnings.append(message)
-            _null.issues += (Issue("POINTER_REJECTED", message),)
+            _null.issues += (Issue(IssueCode.POINTER_REJECTED, message),)
             return _null
         if resolution.path is None:
             return _null
@@ -104,7 +104,7 @@ def _detect_from_pe(exe_path: Path) -> ScanResult:
                 method=Method.PE_HEADER, authoritative=False, evidence=("autorun_exe", "mz_no_pe_signature"),
             )
         if branch == "platform_match":
-            label = "(Windows NT 5+)" if platform == "winxp" else "(Windows 9x era)"
+            label = "(Windows NT 5+)" if platform == "winxp" else "(Windows 9x)"
             return ScanResult(
                 title=None, platform_name=None, platform=platform, confidence=confidence,
                 reason=f"PE MajorOperatingSystemVersion={major_os} {label}",
@@ -248,7 +248,7 @@ def _detect_from_directory(root: Path) -> ScanResult:
     if root_exts and dos_only and not entries.intersection(_WINDOWS_MARKERS):
         return ScanResult(
             title=None, platform_name=None, platform="dos", confidence=0.5,
-            reason="directory contains only DOS-era executables with no Windows folders",
+            reason="directory contains only DOS executables with no Windows folders",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_dos_only_extensions",),
         )
 

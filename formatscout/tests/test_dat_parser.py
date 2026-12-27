@@ -26,8 +26,8 @@ class TestParseDat:
         assert len(records) == 1
         record = records[0]
         assert record["title"] == "Final Fantasy VII (USA)"
-        assert record["platform"] == "Sony - PlayStation"
-        assert record["era"] == "ps1"
+        assert record["platform_name"] == "Sony - PlayStation"
+        assert record["platform"] == "ps1"
         assert record["source"] == "my_dat_file"
         assert record["sha1"] == "a" * 40
         assert record["md5"] == "b" * 32
@@ -55,7 +55,7 @@ class TestParseDat:
     def test_game_with_multiple_roms_produces_one_record_per_rom(self, tmp_path: Path):
         """A real multi-track Redump entry: one <game>, several <rom>
         children. Each rom is its own record, sharing the parent game's
-        title/platform/era/source."""
+        title/platform_name/platform/source."""
         path = fx.write_dat_xml(
             tmp_path / "game.dat",
             header_name="Sony - PlayStation 2",
@@ -72,7 +72,7 @@ class TestParseDat:
         assert len(records) == 2
         assert {r["sha1"] for r in records} == {"1" * 40, "2" * 40}
         assert all(r["title"] == "Multi-Disc Game (Track 1+2)" for r in records)
-        assert all(r["era"] == "ps2" for r in records)
+        assert all(r["platform"] == "ps2" for r in records)
 
     def test_game_with_no_name_attribute_is_skipped(self, tmp_path: Path, caplog):
         path = fx.write_dat_xml(
@@ -112,8 +112,8 @@ class TestParseDat:
         )
         records = self._call(path)
 
+        assert records[0]["platform_name"] is None
         assert records[0]["platform"] is None
-        assert records[0]["era"] is None
 
     @pytest.mark.parametrize(
         "header_name,expected_platform",
@@ -145,7 +145,7 @@ class TestParseDat:
             games=[{"name": "Some Game", "roms": [{"sha1": "5" * 40}]}],
         )
         records = self._call(path)
-        assert records[0]["era"] == expected_platform
+        assert records[0]["platform"] == expected_platform
 
     def test_malformed_xml_raises_valueerror_with_path_in_message(self, tmp_path: Path):
         path = tmp_path / "broken.dat"

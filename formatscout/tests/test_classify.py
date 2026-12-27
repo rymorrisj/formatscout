@@ -218,7 +218,7 @@ class TestMismatchNeverFiresFalsely:
 
 
 # ---------------------------------------------------------------------------
-# Cross-platform title fallback: WRONG_ERA, numeric tokens, ties
+# Cross-platform title fallback: WRONG_PLATFORM, numeric tokens, ties
 # ---------------------------------------------------------------------------
 
 def _title_index(tmp_path: Path, titles: list[tuple[str, str]]) -> Path:
@@ -249,7 +249,7 @@ class TestCrossEraTitleMatch:
         assert result.status == "mismatch"
         assert result.matched_title == fx.TITLE_MATCH_INDEXED_TITLE
         assert result.matched_platform == "ps1"
-        assert [issue.code for issue in result.issues] == ["WRONG_ERA"]
+        assert [issue.code for issue in result.issues] == ["WRONG_PLATFORM"]
 
     def test_best_match_inside_supplied_platform_has_no_wrong_platform(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
@@ -305,7 +305,7 @@ class TestCrossEraTitleMatch:
         result = _classify(_unindexed_file(tmp_path), title="Same Game", platform="ps2")
 
         assert (result.status, result.matched_platform, result.matched_title) == ("mismatch", "ps1", "Same Game (USA)")
-        assert [issue.code for issue in result.issues] == ["WRONG_ERA"]
+        assert [issue.code for issue in result.issues] == ["WRONG_PLATFORM"]
 
     def test_no_wrong_platform_when_no_platform_matches(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(

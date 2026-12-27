@@ -71,7 +71,7 @@ def detect_exe(exe_path: Path) -> ScanResult:
                 method=Method.PE_HEADER, authoritative=False, evidence=("mz_no_pe_signature",),
             )
         if branch == "platform_match":
-            label = "Windows XP era executable" if platform == "winxp" else "Windows 9x era executable"
+            label = "Windows XP executable" if platform == "winxp" else "Windows 9x executable"
             return ScanResult(
                 title=None, platform_name=None, platform=platform, confidence=confidence,
                 reason=f"PE MajorOSVersion={major_os}, {label}",

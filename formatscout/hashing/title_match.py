@@ -162,7 +162,7 @@ def _build_tables(
     tables: dict[str, list[_Title]] = {}
     seen: dict[str, set[str]] = {}
     for entry in index.values():
-        entry_platform = entry.get("era")
+        entry_platform = entry.get("platform")
         if not isinstance(entry_platform, str):
             continue
         all_platforms[entry_platform] = None
@@ -180,7 +180,7 @@ def _build_tables(
         if not normalized or len(normalized) > _MAX_TITLE_CHARS:
             continue
         key = _strip_disc_suffix(normalized)
-        platform_name = entry.get("platform")
+        platform_name = entry.get("platform_name")
         platform_titles.append(_Title(
             normalized, original, _numeric_tokens(key), key, platform_name if isinstance(platform_name, str) else None,
         ))

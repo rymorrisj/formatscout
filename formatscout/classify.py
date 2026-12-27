@@ -8,6 +8,8 @@ from .result import ClassifyResult, HashKind, Issue, IssueCode
 from .utils.text import one_line
 from .validators.chd_validator import extract_embedded_sha1, unsupported_version
 
+__all__ = ["classify"]
+
 # Override hook for the index path (None: explicit argument, then
 # FORMATSCOUT_INDEX_PATH, then the default cache; see index_path.py). The test
 # suite points it at a tmp path; leave it None in application code.
@@ -47,7 +49,7 @@ def classify(
     higher (ties and near-ties favour the supplied platform). Only when *platform* has
     no such match is every other platform searched; if one matches, the status is
     still "mismatch" but matched_title/similarity describe that out-of-platform
-    title, matched_platform is its platform, and a WRONG_ERA issue is added.
+    title, matched_platform is its platform, and a WRONG_PLATFORM issue is added.
     platform=None (or empty) still skips the title fallback entirely (fail closed).
     Numeric tokens must agree for any title match (see fuzzy_title_match()),
     so sequels that differ only by a number no longer produce "mismatch".
@@ -59,7 +61,7 @@ def classify(
         return ClassifyResult(
             status="unchecked", computed_sha1=None, matched_title=None, similarity=None,
             reason=f"could not hash file: {exc}",
-            issues=(Issue("HASH_FAILED", f"could not hash file: {exc}"),),
+            issues=(Issue(IssueCode.HASH_FAILED, f"could not hash file: {exc}"),),
         )
 
     computed_sha1 = hashes.sha1
@@ -71,7 +73,7 @@ def classify(
             index, md5_index, crc32_index = _hash_lookup.load_index(resolved_index)
         except FileNotFoundError:
             index, md5_index, crc32_index = {}, {}, {}
-            issues.append(Issue("INDEX_MISSING", "index file not found, treated as an empty index"))
+            issues.append(Issue(IssueCode.INDEX_MISSING, "index file not found, treated as an empty index"))
     except IndexUnavailable as exc:
         if strict:
             raise
@@ -101,7 +103,7 @@ def classify(
                     reason=message, issues=(*issues, Issue(IssueCode.CHD_VERSION_UNSUPPORTED, message)),
                 )
             issues.append(Issue(
-                "CHD_RAWSHA1_MISSING", "no usable embedded rawsha1 in the CHD header, raw file sha1 looked up instead",
+                IssueCode.CHD_RAWSHA1_MISSING, "no usable embedded rawsha1 in the CHD header, raw file sha1 looked up instead",
             ))
 
     if lookup_sha1 in index:
@@ -209,5 +211,5 @@ def _best_other_platform_match(matches: list[TitleMatch], platform: str) -> Titl
 def _entry_platform(entry: object) -> str | None:
     """The platform of a matched index entry, or None when it is missing or not a
     string (index files can be user-built, so values are not trusted)."""
-    platform = entry.get("era") if isinstance(entry, dict) else None
+    platform = entry.get("platform") if isinstance(entry, dict) else None
     return platform if isinstance(platform, str) else None

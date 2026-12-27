@@ -14,7 +14,7 @@ from .hashing import hash_lookup as _hash_lookup
 from .index_errors import INDEX_UNAVAILABLE, IndexIntegrityError, IndexUnavailable
 from .index_path import INDEX_PATH_ENV, resolve_index_path
 
-__all__ = ["ensure_index", "IndexUnavailable", "IndexIntegrityError", "INDEX_UNAVAILABLE", "INDEX_PATH_ENV"]
+__all__ = ["IndexIntegrityError", "IndexUnavailable", "ensure_index"]
 
 
 def ensure_index(

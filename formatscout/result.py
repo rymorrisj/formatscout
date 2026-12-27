@@ -3,6 +3,22 @@ from dataclasses import KW_ONLY, dataclass, field
 from enum import StrEnum
 from typing import Literal, NamedTuple
 
+__all__ = [
+    "Candidate",
+    "ClassifyResult",
+    "HashFileResult",
+    "HashKind",
+    "Issue",
+    "IssueCode",
+    "Method",
+    "Platform",
+    "ScanResult",
+    "Status",
+    "Tier",
+    "VerifyResult",
+    "tier_for_confidence",
+]
+
 # The full platform vocabulary any detection tier can assign to ScanResult.platform.
 # Confirmed by grepping every `platform=` assignment package-wide, not just
 # guessed from the platform list. "unknown" and "cdrom_sync_ambiguous" are
@@ -26,10 +42,9 @@ class Status(StrEnum):
     (Status.GUESS == "guess").
 
     identified: platform is set and authoritative (proof, see ScanResult).
-    guess: TRANSITIONAL. platform is set but not authoritative (size thresholds,
+    guess: platform is set but not authoritative (size thresholds,
         extension-only shortcuts, directory heuristics, PE OS-version
-        guesses, ...). It exists only because platform still carries guesses
-        today, and is to be removed once platform stops carrying them.
+        guesses, ...). Confirm it before relying on it.
     ambiguous: platform is None, but the signal narrows the answer to a few
         candidate platforms (see ScanResult.candidates).
     container_only: platform is None. The container or filesystem was confirmed
@@ -134,17 +149,15 @@ class Issue(NamedTuple):
 
 
 class IssueCode(StrEnum):
-    """Issue codes introduced with the correctness batch. A StrEnum, so each
-    member compares equal to its uppercase string value and can be passed
-    anywhere an Issue code string is expected. Older codes (INDEX_UNAVAILABLE,
-    POINTER_REJECTED, ...) remain plain strings.
+    """Every code an Issue can carry. A StrEnum, so each member compares equal
+    to its string value.
 
     CLAIM_UNVERIFIED: the result rests on a claim that was not checked against
         the data (a CHD header rawsha1 hit).
     HASH_WEAK: the platform came from an md5 or crc32 hit alone, with no
         corroborating structural evidence.
     CONFLICTING_EVIDENCE: a hash hit named a different platform than the structure.
-    WRONG_PLATFORM (string value "WRONG_ERA"): classify()'s title fallback searched the supplied platform first,
+    WRONG_PLATFORM: classify()'s title fallback searched the supplied platform first,
         found no match there at or above the threshold, and found one in
         another platform.
     AMBIGUOUS_CONTAINER: several candidate platforms matched the title of a
@@ -152,14 +165,32 @@ class IssueCode(StrEnum):
     UNSUPPORTED_LAYOUT: a recognised container layout this package does not
         parse.
     CHD_VERSION_UNSUPPORTED: a CHD header version other than 5.
+    CHD_NOT_COMPARABLE: the CHD's header hash cannot be compared with the index
+        (a CD or GD-ROM image, or no recognised media tag).
+    CHD_RAWSHA1_MISSING: a CHD without a usable embedded rawsha1.
+    CHD_HEADER_TRUNCATED, CHD_HEADER_INVALID: a damaged CHD header.
+    INDEX_UNAVAILABLE: the hash index could not be obtained or used.
+    INDEX_MISSING: no index file at a custom path.
+    HASH_FAILED: the input file could not be read for hashing.
+    POINTER_REJECTED: an unsafe cue or AUTORUN.INF target was not opened.
+    UNEXPECTED_ERROR: detect() caught an unexpected exception.
     """
     CLAIM_UNVERIFIED = "CLAIM_UNVERIFIED"
     HASH_WEAK = "HASH_WEAK"
     CONFLICTING_EVIDENCE = "CONFLICTING_EVIDENCE"
-    WRONG_PLATFORM = "WRONG_ERA"
+    WRONG_PLATFORM = "WRONG_PLATFORM"
     AMBIGUOUS_CONTAINER = "AMBIGUOUS_CONTAINER"
     UNSUPPORTED_LAYOUT = "UNSUPPORTED_LAYOUT"
     CHD_VERSION_UNSUPPORTED = "CHD_VERSION_UNSUPPORTED"
+    CHD_NOT_COMPARABLE = "CHD_NOT_COMPARABLE"
+    CHD_RAWSHA1_MISSING = "CHD_RAWSHA1_MISSING"
+    CHD_HEADER_TRUNCATED = "CHD_HEADER_TRUNCATED"
+    CHD_HEADER_INVALID = "CHD_HEADER_INVALID"
+    INDEX_UNAVAILABLE = "INDEX_UNAVAILABLE"
+    INDEX_MISSING = "INDEX_MISSING"
+    HASH_FAILED = "HASH_FAILED"
+    POINTER_REJECTED = "POINTER_REJECTED"
+    UNEXPECTED_ERROR = "UNEXPECTED_ERROR"
 
 
 _PLATFORM_STATUSES = frozenset({Status.IDENTIFIED, Status.GUESS})
@@ -184,29 +215,23 @@ class HashFileResult:
 @dataclass(slots=True)
 class ScanResult:
     """detect()'s full-pipeline identification result: what a path is,
-    with confidence, plus flags describing what a caller must do before the
-    media is usable.
+    with confidence, plus a flag for a disc image that needs converting first.
 
     requires_extraction: set only by iso_detect.detect_iso() when an XDVDFS
         volume is positively identified at an XGD game-partition offset (a
         raw Xbox/360 DVD rip, not a bare xISO). True means the caller must run
-        extract-xiso on it before launch, mirrors requires_install's "not
-        directly usable yet" role but for a format-conversion step instead of
-        an install step. Never set from file size.
+        extract-xiso on it before use. Never set from file size.
 
     platform is one of the Platform slugs ("ps2"). platform_name is the system
     name the matched index entry was catalogued under ("Sony - PlayStation 2"),
     set only by an index match.
 
-    platform is still populated exactly as before
-    (including guesses). The keyword-only fields below say how to read it:
+    platform also carries guesses. The keyword-only fields below say how to read it:
 
     status: a Status. Use this, not "platform is None", to decide what a result
         means. Left out, it is derived: identified when platform is set and
         authoritative is True, guess when platform is set otherwise, no_signal when
-        platform is None. "guess" is TRANSITIONAL: it exists only because platform still
-        carries non-authoritative answers, and will be removed once platform stops
-        carrying guesses.
+        platform is None.
     method: a Method naming the rule that produced the result (none when no
         rule produced a signal).
     authoritative: True only when platform was determined from proof (a sha1 index
@@ -242,7 +267,6 @@ class ScanResult:
     platform: Platform | None
     confidence: float
     reason: str
-    requires_install: bool = False
     requires_extraction: bool = False
     warnings: list[str] = field(default_factory=list)
     _: KW_ONLY
@@ -287,7 +311,7 @@ def null_scan_result() -> ScanResult:
     """Zero-confidence, no-signal ScanResult.
 
     A factory, not a shared module-level constant: ScanResult is a mutable
-    dataclass (not frozen), and detector.py sets requires_install on the
+    dataclass (not frozen), and detector.py adds issues to the
     result it receives back from a detection tier. A single shared instance
     returned by reference from five call sites would let that mutation leak
     into every other caller's "no signal" result.
@@ -368,15 +392,16 @@ class ClassifyResult:
             threshold is used, even if another platform scores higher. Only when
             the supplied platform has no such match are the other platforms searched,
             and if one matches the status is still "mismatch" but
-            matched_platform names that platform and the issue WRONG_ERA is added.
+            matched_platform names that platform and the issue WRONG_PLATFORM is added.
             With platform=None the title search is skipped.
         "not_in_index", no hash matched and no confident title match either.
             Neutral, "we have no data on this file", not a warning.
         "unchecked", no classification was possible, for one of three reasons
             that the issue code tells apart. "HASH_FAILED": the file could not
             be hashed at all (missing, unreadable, permission error); only an
-            OSError from hashing produces this. "CHD_VERSION_UNSUPPORTED": a CHD
-            whose header version is not 5. "INDEX_UNAVAILABLE": the file
+            OSError from hashing produces this. "CHD_VERSION_UNSUPPORTED",
+            "CHD_NOT_COMPARABLE" or "CHD_RAWSHA1_MISSING": a CHD whose header
+            hash cannot be compared with the index (every CD and GD-ROM CHD). "INDEX_UNAVAILABLE": the file
             hashed fine but the hash index could not be obtained or used
             (offline mode, download backoff or failure, an oversized or
             corrupt index, an unreadable index file). classify(strict=True)
@@ -397,16 +422,16 @@ class ClassifyResult:
 
     matched_platform: the platform of the index entry a hash matched ("verified",
         "caution"), or, for "mismatch", the platform of the matched title (the
-        supplied platform, unless WRONG_ERA is reported). None otherwise, and None
+        supplied platform, unless WRONG_PLATFORM is reported). None otherwise, and None
         when the matched entry's platform is missing or not a string.
     hash_kind: which hash matched: "sha1" (the file's own sha1),
         "chd_rawsha1" (a CHD header's embedded rawsha1), "md5" or "crc32".
         None when no hash matched.
-    issues: Issue(code, message) tuples: "HASH_FAILED", "INDEX_UNAVAILABLE" or
-        "CHD_VERSION_UNSUPPORTED" for "unchecked", "INDEX_MISSING" when a missing custom index file was
+    issues: Issue(code, message) tuples: "HASH_FAILED", "INDEX_UNAVAILABLE",
+        "CHD_VERSION_UNSUPPORTED" or "CHD_NOT_COMPARABLE" for "unchecked", "INDEX_MISSING" when a missing custom index file was
         treated as empty, "CHD_RAWSHA1_MISSING" when a .chd had no usable
         embedded rawsha1 and its raw file sha1 was looked up instead,
-        "CLAIM_UNVERIFIED" on a CHD header rawsha1 hit, and "WRONG_ERA" on a
+        "CLAIM_UNVERIFIED" on a CHD header rawsha1 hit, and "WRONG_PLATFORM" on a
         "mismatch" whose best title match lies outside the supplied platform.
     """
     status: Literal["verified", "caution", "mismatch", "not_in_index", "unchecked"]

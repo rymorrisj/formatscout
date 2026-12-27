@@ -22,7 +22,7 @@ from formatscout.magic import magic_detect
 from formatscout.result import (
     Candidate,
     ClassifyResult,
-    Issue,
+    Issue, IssueCode,
     Method,
     ScanResult,
     Status,
@@ -80,14 +80,14 @@ class TestScanResultDefaults:
         assert (result.status, result.method, result.authoritative) == (Status.NO_SIGNAL, Method.NONE, False)
 
     def test_positional_construction_still_works(self):
-        result = ScanResult(None, "plat", "dos", 0.35, "why", True, True, ["w"])
-        assert (result.platform_name, result.platform, result.requires_install, result.requires_extraction) == ("plat", "dos", True, True)
+        result = ScanResult(None, "plat", "dos", 0.35, "why", True, ["w"])
+        assert (result.platform_name, result.platform, result.requires_extraction) == ("plat", "dos", True)
         assert result.warnings == ["w"]
         assert result.status == Status.GUESS
 
     def test_new_fields_are_keyword_only(self):
         with pytest.raises(TypeError):
-            ScanResult(None, None, None, 0.0, "", False, False, [], Status.ERROR)  # type: ignore[misc]
+            ScanResult(None, None, None, 0.0, "", False, [], Status.ERROR)  # type: ignore[misc]
 
     def test_plain_strings_are_coerced_to_enums(self):
         result = ScanResult(
@@ -765,3 +765,39 @@ class TestClassifyFields:
         index_path = fx.write_synthetic_index(tmp_path)
         fx.patch_classify_index(monkeypatch, index_path)
         assert classify_module._INDEX_PATH == index_path
+
+
+class TestPublicSurface:
+    """The names and strings the stability policy covers."""
+
+    def test_issue_code_values(self):
+        assert {code.name for code in IssueCode} == {code.value for code in IssueCode} == {
+            "CLAIM_UNVERIFIED", "HASH_WEAK", "CONFLICTING_EVIDENCE", "WRONG_PLATFORM", "AMBIGUOUS_CONTAINER",
+            "UNSUPPORTED_LAYOUT", "CHD_VERSION_UNSUPPORTED", "CHD_NOT_COMPARABLE", "CHD_RAWSHA1_MISSING",
+            "CHD_HEADER_TRUNCATED", "CHD_HEADER_INVALID", "INDEX_UNAVAILABLE", "INDEX_MISSING", "HASH_FAILED",
+            "POINTER_REJECTED", "UNEXPECTED_ERROR",
+        }
+
+    def test_platform_values(self):
+        assert set(formatscout.Platform.__args__) == {
+            "ps1", "ps2", "ps3", "xbox", "xbox360", "dreamcast", "n64", "nes", "snes", "dos", "win95", "win98", "winxp",
+        }
+
+    @pytest.mark.parametrize("module, names", [
+        ("result", {
+            "Candidate", "ClassifyResult", "HashFileResult", "HashKind", "Issue", "IssueCode", "Method", "Platform",
+            "ScanResult", "Status", "Tier", "VerifyResult", "tier_for_confidence",
+        }),
+        ("detector", {"detect"}),
+        ("index", {"ensure_index", "IndexUnavailable", "IndexIntegrityError"}),
+        ("index_errors", {"IndexUnavailable", "IndexIntegrityError"}),
+        ("hashing.hash_lookup", {"hash_file"}),
+        ("validators.chd_validator", {"extract_embedded_sha1"}),
+    ])
+    def test_module_exports(self, module: str, names: set[str]):
+        exported = importlib.import_module(f"formatscout.{module}")
+        assert set(exported.__all__) == names
+        assert all(getattr(exported, name) is getattr(formatscout, name) for name in names)
+
+    def test_scan_result_has_no_requires_install(self):
+        assert not hasattr(null_scan_result(), "requires_install")

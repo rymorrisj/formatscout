@@ -1,6 +1,6 @@
 """Tests for formatscout.detector, the package's public detect() entry point.
 
-Three things are covered here, none of which had any coverage before:
+Two things are covered here, none of which had any coverage before:
 
   1. The suffix dispatch table in _detect_file(), every branch of it. Branches
      that resolve inline (extension-only platforms, .gdi/.cdi, .img) are driven with
@@ -10,8 +10,6 @@ Three things are covered here, none of which had any coverage before:
      unproven here is the routing, not the delegate's own logic.
   2. detect()'s fail-soft contract: it must never raise, any unexpected error
      becomes a zero-confidence ScanResult carrying the message as a warning.
-  3. _compute_requires_install(), including the directory case that depends on
-     utils.blocklist.
 
 Every test points detector._INDEX_PATH at a nonexistent tmp_path file via
 fx.patch_detector_index(), so the real ~88MB hash_index.json is never read.
@@ -111,7 +109,6 @@ class TestExtensionOnlyDispatch:
 
         assert result.platform == expected_platform
         assert result.confidence == 0.7
-        assert result.requires_install is False
 
     @pytest.mark.parametrize("suffix", [".SFC", ".Nes", ".XISO"])
     def test_suffix_match_is_case_insensitive(self, tmp_path: Path, monkeypatch, suffix: str):
@@ -177,10 +174,7 @@ class TestGdiCdiDispatch:
 
 
 class TestImgDispatch:
-    def test_small_img_is_dos_and_flags_requires_install(self, tmp_path: Path, monkeypatch):
-        """Under 800 MB resolves platform=dos, and _compute_requires_install()'s
-        .img rule (under 2 MB) then fires on top of it, a floppy image.
-        """
+    def test_small_img_is_dos(self, tmp_path: Path, monkeypatch):
         _no_index(monkeypatch, tmp_path)
         path = tmp_path / "disk1.img"
         path.write_bytes(b"\x00" * 1024)
@@ -190,21 +184,6 @@ class TestImgDispatch:
         assert result.platform == "dos"
         assert result.confidence == 0.35
         assert result.warnings
-        assert result.requires_install is True
-
-    def test_img_over_2mb_is_still_dos_but_not_an_install(self, tmp_path: Path, monkeypatch):
-        """Same platform=dos branch, but past the 2 MB floppy cutoff, so this is
-        treated as playable media rather than installer media.
-        """
-        _no_index(monkeypatch, tmp_path)
-        path = tmp_path / "big.img"
-        path.touch()
-        os.truncate(path, 8 * 1024 * 1024)
-
-        result = _detect(path)
-
-        assert result.platform == "dos"
-        assert result.requires_install is False
 
     def test_img_at_or_over_800mb_returns_no_signal(self, tmp_path: Path, monkeypatch):
         _no_index(monkeypatch, tmp_path)
@@ -216,7 +195,6 @@ class TestImgDispatch:
 
         assert result.platform is None
         assert result.confidence == 0.0
-        assert result.requires_install is False
 
 
 class TestBinDispatch:
@@ -380,27 +358,6 @@ class TestHashTier:
         assert result.platform == "nes"
         assert result.confidence == 0.7
 
-    def test_requires_install_is_stamped_on_the_hash_tier_result_too(self, tmp_path: Path, monkeypatch):
-        """The Tier-1 early return has its own _compute_requires_install()
-        call, separate from the one at the end of _detect(). A dos-era hash
-        hit on a .iso must still come back flagged.
-        """
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(
-            detector._hash_lookup, "lookup",
-            lambda path, index_path: _scan(platform="dos", confidence=1.0, reason="sha1 match: fake"),
-        )
-        path = tmp_path / "game.iso"
-        path.write_bytes(b"\x00" * 64)
-
-        result = _detect(path)
-
-        assert result.platform == "dos"
-        assert result.confidence == 1.0
-        assert result.requires_install is True
-
     def test_hash_lookup_error_on_a_directory_is_swallowed(self, tmp_path: Path, monkeypatch):
         """Handing detect() a directory makes the Tier-1 hash read fail by
         construction. That is logged and stepped over, not surfaced.
@@ -562,27 +519,6 @@ class TestWeakHashCorroboration:
         result = _detect(path)
 
         assert (result.platform, result.method, result.authoritative) == ("ps1", Method.HASH_SHA1, True)
-
-    def test_requires_install_follows_the_weak_hit_platform(self, tmp_path: Path, monkeypatch):
-        from formatscout import detector
-        from formatscout.result import Method, ScanResult
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(
-            detector._hash_lookup, "lookup",
-            lambda path, index_path: ScanResult(
-                title="DOS Thing", platform_name=None, platform="dos", confidence=0.85, reason="md5 match: fake",
-                method=Method.HASH_MD5,
-            ),
-        )
-        monkeypatch.setattr(detector, "detect_iso", lambda path: _scan())
-        path = tmp_path / "game.iso"
-        path.write_bytes(b"\x00" * 64)
-
-        result = _detect(path)
-
-        assert result.platform == "dos"
-        assert result.requires_install is True
 
     def test_dispatch_error_after_a_weak_hit_keeps_the_hit(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
@@ -1030,120 +966,3 @@ class TestFailSoftContract:
 
         assert result.confidence == 0.0
         assert result.reason == "unexpected detection error"
-
-
-# ---------------------------------------------------------------------------
-# _compute_requires_install()
-# ---------------------------------------------------------------------------
-
-class TestComputeRequiresInstall:
-    @pytest.mark.parametrize("filename", ["game.iso", "game.cue"])
-    def test_dos_platform_iso_and_cue_require_install(self, tmp_path: Path, monkeypatch, filename: str):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_iso", lambda path: _scan(platform="dos", confidence=0.7))
-        monkeypatch.setattr(detector, "detect_cue", lambda path, dir_cache=None: _scan(platform="dos", confidence=0.7))
-        path = tmp_path / filename
-        path.write_bytes(b"\x00" * 64)
-
-        assert _detect(path).requires_install is True
-
-    @pytest.mark.parametrize("platform", ["ps1", "winxp", "xbox", None])
-    def test_non_dos_platform_never_requires_install(self, tmp_path: Path, monkeypatch, platform):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_iso", lambda path: _scan(platform=platform, confidence=0.7))
-        path = tmp_path / "game.iso"
-        path.write_bytes(b"\x00" * 64)
-
-        assert _detect(path).requires_install is False
-
-    def test_dos_platform_file_of_an_unrelated_suffix_does_not_require_install(
-        self, tmp_path: Path, monkeypatch,
-    ):
-        """Only .iso/.cue/.img are install media. A dos-era .exe is the game."""
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_exe", lambda path: _scan(platform="dos", confidence=0.65))
-        path = tmp_path / "game.exe"
-        path.write_bytes(b"MZ")
-
-        assert _detect(path).requires_install is False
-
-    def test_directory_of_only_blocklisted_executables_requires_install(
-        self, tmp_path: Path, monkeypatch,
-    ):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(platform="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "INSTALL.EXE").write_bytes(b"MZ")
-        (target / "PKUNZIP.EXE").write_bytes(b"MZ")
-        (target / "README.TXT").write_text("not an executable, ignored")
-
-        assert _detect(target).requires_install is True
-
-    def test_directory_containing_a_real_game_executable_does_not(self, tmp_path: Path, monkeypatch):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(platform="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "INSTALL.EXE").write_bytes(b"MZ")
-        (target / "DOOM.EXE").write_bytes(b"MZ")
-
-        assert _detect(target).requires_install is False
-
-    @pytest.mark.parametrize("game_exe", ["INSANITY.EXE", "SETTINGS.EXE", "INSTINCT.EXE"])
-    def test_short_prefix_blocklist_false_positives_no_longer_force_requires_install(
-        self, tmp_path: Path, monkeypatch, game_exe: str,
-    ):
-        """Regression tying utils.blocklist's tightened prefixes to their real
-        consumer. Under the old "ins"/"set" prefixes each of these names was
-        blocked, so a directory holding the installer plus the actual game
-        looked installer-only and was wrongly flagged.
-        """
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(platform="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "INSTALL.EXE").write_bytes(b"MZ")
-        (target / game_exe).write_bytes(b"MZ")
-
-        assert _detect(target).requires_install is False
-
-    def test_directory_with_no_executables_at_all_does_not_require_install(
-        self, tmp_path: Path, monkeypatch,
-    ):
-        """The `if exes and ...` guard: an empty executable list must not
-        vacuously satisfy all().
-        """
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(platform="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "GAME.DAT").write_bytes(b"\x00")
-
-        assert _detect(target).requires_install is False
-
-    def test_com_and_bat_count_as_executables_too(self, tmp_path: Path, monkeypatch):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(platform="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "INSTALL.BAT").write_bytes(b"@echo off")
-        (target / "PKUNZIP.COM").write_bytes(b"\x00")
-
-        assert _detect(target).requires_install is True

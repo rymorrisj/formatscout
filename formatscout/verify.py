@@ -3,8 +3,10 @@ from pathlib import Path
 from .hashing import hash_lookup as _hash_lookup
 from .index_errors import INDEX_UNAVAILABLE, IndexUnavailable
 from .index_path import coerce_index_path, resolve_index_path
-from .result import Issue, VerifyResult
+from .result import Issue, IssueCode, VerifyResult
 from .utils.text import one_line
+
+__all__ = ["verify"]
 
 # Override hook for the index path (None: explicit argument, then
 # FORMATSCOUT_INDEX_PATH, then the default cache; see index_path.py). The test
@@ -45,7 +47,7 @@ def verify(
             index, _md5_index, _crc32_index = _hash_lookup.load_index(resolved_index)
         except FileNotFoundError:
             index = {}
-            issues = (Issue("INDEX_MISSING", "index file not found, treated as an empty index"),)
+            issues = (Issue(IssueCode.INDEX_MISSING, "index file not found, treated as an empty index"),)
     except IndexUnavailable as exc:
         if strict:
             raise

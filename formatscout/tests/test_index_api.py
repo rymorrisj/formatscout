@@ -34,7 +34,7 @@ _detector = importlib.import_module("formatscout.detector")
 _classify_module = importlib.import_module("formatscout.classify")
 _verify_module = importlib.import_module("formatscout.verify")
 
-_USER_INDEX = {"abc": {"title": "User Built", "platform": "Sony - PlayStation", "era": "ps1"}}
+_USER_INDEX = {"abc": {"title": "User Built", "platform_name": "Sony - PlayStation", "platform": "ps1"}}
 
 
 def _user_index(path: Path) -> Path:

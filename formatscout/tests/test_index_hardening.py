@@ -619,7 +619,7 @@ class TestProvenanceSidecar:
 
     def test_modified_file_with_sidecar_is_quarantined_and_refetched(self, env: _Env):
         _install_managed(env)
-        env.index_path.write_text(json.dumps({"x": {"title": "Mine", "era": "ps1"}}), encoding="utf-8")
+        env.index_path.write_text(json.dumps({"x": {"title": "Mine", "platform": "ps1"}}), encoding="utf-8")
 
         index, _md5, _crc = hash_lookup.load_index(env.index_path)
 
@@ -666,7 +666,7 @@ class TestProvenanceSidecar:
         assert not env.sidecar.exists()
 
     def test_no_sidecar_mismatch_is_refused_and_never_quarantined(self, env: _Env):
-        custom = json.dumps({"abc": {"title": "Mine", "era": "ps1"}}).encode("utf-8")
+        custom = json.dumps({"abc": {"title": "Mine", "platform": "ps1"}}).encode("utf-8")
         assert _sha256(custom) != hash_lookup._INDEX_SHA256
         env.cache_dir.mkdir(parents=True)
         env.index_path.write_bytes(custom)
@@ -727,7 +727,7 @@ class TestProvenanceSidecar:
     ])
     def test_malformed_sidecar_is_treated_as_no_sidecar(self, env: _Env, sidecar_bytes: bytes):
         env.cache_dir.mkdir(parents=True)
-        custom = json.dumps({"abc": {"title": "Mine", "era": "ps1"}}).encode("utf-8")
+        custom = json.dumps({"abc": {"title": "Mine", "platform": "ps1"}}).encode("utf-8")
         env.index_path.write_bytes(custom)
         env.sidecar.write_bytes(sidecar_bytes)
 
@@ -838,12 +838,12 @@ class TestCustomIndexPath:
 
     def test_custom_path_is_not_checked_against_pin(self, env: _Env, tmp_path: Path):
         custom = fx.write_synthetic_index(tmp_path)
-        custom.write_text(json.dumps({"abc": {"title": "Custom", "era": "ps1"}}), encoding="utf-8")
+        custom.write_text(json.dumps({"abc": {"title": "Custom", "platform": "ps1"}}), encoding="utf-8")
         assert _sha256(custom.read_bytes()) != hash_lookup._INDEX_SHA256
 
         index, _md5, _crc = hash_lookup.load_index(custom)
 
-        assert index == {"abc": {"title": "Custom", "era": "ps1"}}
+        assert index == {"abc": {"title": "Custom", "platform": "ps1"}}
         assert env.sha_calls == []
         assert env.opener.calls == 0
         assert custom.exists()

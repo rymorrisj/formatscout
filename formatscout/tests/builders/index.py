@@ -1,7 +1,7 @@
 """Hash index builders, schema v1 (builder only).
 
 Schema v1 is the on-disk shape hash_lookup parses: a JSON object mapping a
-lowercase sha1 hex string to {title, platform, era, source, md5?, crc32?, size?}.
+lowercase sha1 hex string to {title, platform_name, platform, source, md5?, crc32?, size?}.
 Variants here cover the failure shapes a loader must survive: invalid JSON,
 truncated JSON, a non-object top level, a non-object entry, and an index that
 is valid but keyed by the wrong hash for the content under test.
@@ -31,7 +31,7 @@ class IndexEntry:
     size: int | None = None
 
     def as_record(self) -> dict:
-        record: dict = {"title": self.title, "platform": self.platform_name, "era": self.platform, "source": SOURCE}
+        record: dict = {"title": self.title, "platform_name": self.platform_name, "platform": self.platform, "source": SOURCE}
         if self.md5 is not None:
             record["md5"] = self.md5
         if self.crc32 is not None:

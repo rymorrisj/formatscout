@@ -25,7 +25,11 @@ def _load_existing(output_path: Path) -> dict:
     if not output_path.exists():
         return {}
     with output_path.open("r", encoding="utf-8") as fh:
-        return json.load(fh)
+        index = json.load(fh)
+    if any("era" in entry for entry in index.values()):
+        logger.error("%s uses the index format from before 1.0, run again with the rebuild option", output_path)
+        sys.exit(1)
+    return index
 
 
 def _write_index_atomically(index: dict, output_path: Path) -> None:
@@ -45,7 +49,7 @@ def _write_index_atomically(index: dict, output_path: Path) -> None:
     )
     tmp_path = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(index, fh, indent=2, ensure_ascii=False)
             fh.flush()
             os.fsync(fh.fileno())
@@ -161,8 +165,8 @@ def main() -> None:
             if sha1 not in index:
                 index[sha1] = {
                     "title": record.get("title"),
+                    "platform_name": record.get("platform_name"),
                     "platform": record.get("platform"),
-                    "era": record.get("era"),
                     "source": record.get("source"),
                     "md5": record.get("md5"),
                     "crc32": record.get("crc32"),

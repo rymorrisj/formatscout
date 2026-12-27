@@ -202,7 +202,7 @@ class TestDetectDirectory:
     def test_no_signal_anywhere_returns_null(self, tmp_path: Path):
         # A lone .txt file is not a no-signal fixture here: .txt is one of
         # the extensions _detect_from_directory()'s "DOS-only root
-        # extensions" branch treats as DOS-era on its own. .png isn't in
+        # extensions" branch treats as DOS on its own. .png isn't in
         # that set and matches nothing else either.
         (tmp_path / "image.png").write_bytes(b"\x00")
 

@@ -4,6 +4,8 @@ from pathlib import Path
 
 from ..result import Candidate, Issue, IssueCode, Method, ScanResult, Status, Tier
 
+__all__ = ["extract_embedded_sha1"]
+
 logger = logging.getLogger(__name__)
 
 _CHD_MAGIC = b"MComprHD"
@@ -205,7 +207,7 @@ def detect_chd_platform(path: Path) -> ScanResult:
             except struct.error:
                 return _container_only(
                     "CHD header truncated, could not read the length and version fields",
-                    issues=(Issue("CHD_HEADER_TRUNCATED", "CHD header ends before the version field"),),
+                    issues=(Issue(IssueCode.CHD_HEADER_TRUNCATED, "CHD header ends before the version field"),),
                 )
             if prefix is None:
                 return ScanResult(
@@ -223,14 +225,14 @@ def detect_chd_platform(path: Path) -> ScanResult:
                 )
             if header_len != _V5_HEADER_LEN:
                 message = f"CHD v5 header length is {header_len}, expected {_V5_HEADER_LEN}"
-                return _container_only(message, issues=(Issue("CHD_HEADER_INVALID", message),))
+                return _container_only(message, issues=(Issue(IssueCode.CHD_HEADER_INVALID, message),))
 
             fh.seek(_META_OFFSET_POS)
             raw = fh.read(8)
             if len(raw) < 8:
                 return _container_only(
                     "CHD header truncated, could not read metadata offset",
-                    issues=(Issue("CHD_HEADER_TRUNCATED", "CHD header ends before the metadata offset field"),),
+                    issues=(Issue(IssueCode.CHD_HEADER_TRUNCATED, "CHD header ends before the metadata offset field"),),
                 )
             meta_offset = struct.unpack(">Q", raw)[0]
 
