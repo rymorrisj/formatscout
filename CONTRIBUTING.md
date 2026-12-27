@@ -36,8 +36,8 @@ Releases are published by `.github/workflows/release.yml` through PyPI trusted p
 
 1. Set the version in `pyproject.toml`, `formatscout/__init__.py` and `uv.lock`, add the `CHANGELOG.md` entry, and merge to `main`.
 2. Make sure the index release named in `hash_lookup.py` exists. The release workflow fails without it.
-3. Dry run: start the Release workflow by hand on `main`. It runs everything except the publish job.
-4. Tag that commit `v<version>` and push the tag.
+3. Dry run: start the Release workflow by hand on `main`. It runs the checks, tests, build, content check and index check. It creates no attestation and publishes nothing.
+4. Tag that commit `v<version>` and push the tag. Only a pushed `v` tag attests the dists and publishes them.
 
 Hash index releases use tags that start with `full_hash_` and must never start with `v`.
 
