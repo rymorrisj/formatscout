@@ -1,17 +1,19 @@
 name: Release
 
 # Index releases are tagged full_hash_v*, which v* does not match.
+# A manual run is a dry run: every job except publish.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   verify:
-    name: Check tag, branch and PyPI
+    name: Check tag, branch, PyPI and index
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -25,6 +27,7 @@ jobs:
           python-version: "3.14"
 
       - name: Tagged commit is on main
+        if: github.event_name == 'push'
         run: |
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::$GITHUB_SHA is not reachable from main"
@@ -32,9 +35,11 @@ jobs:
           fi
 
       # The project exists on PyPI, so any failed lookup is an error, even a 404.
+      # A dry run has no tag to compare, so it checks PyPI only.
       - name: Tag matches pyproject and the version is unpublished
         shell: python
         env:
+          EVENT: ${{ github.event_name }}
           TAG: ${{ github.ref_name }}
         run: |
           import json
@@ -46,7 +51,7 @@ jobs:
           with open("pyproject.toml", "rb") as f:
               version = tomllib.load(f)["project"]["version"]
           tag = os.environ["TAG"]
-          if tag != f"v{version}":
+          if os.environ["EVENT"] == "push" and tag != f"v{version}":
               sys.exit(f"::error::tag {tag} does not match pyproject version {version}")
 
           request = urllib.request.Request(
@@ -63,6 +68,10 @@ jobs:
           if version in published:
               sys.exit(f"::error::{version} is already on PyPI")
           print(f"{version} is unpublished. PyPI has: {', '.join(published)}")
+
+      # Fails until the index release named in hash_lookup.py exists and matches its sha256.
+      - name: Published index matches the pin
+        run: python -c "from formatscout import ensure_index; print(ensure_index())"
 
   build:
     needs: verify
@@ -106,6 +115,7 @@ jobs:
   publish:
     name: Publish to PyPI
     needs: attest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
