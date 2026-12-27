@@ -95,7 +95,7 @@ def patch_detector_index(monkeypatch, index_path: Path) -> None:
 
 VERIFIED_CONTENT = b"FORMATSCOUT_SYNTHETIC_VERIFIED_PS1_DISC"
 CAUTION_MD5_CONTENT = b"FORMATSCOUT_SYNTHETIC_CAUTION_MD5_SOURCE"
-CAUTION_CRC32_CONTENT = b"FORMATSCOUT_SYNTHETIC_CAUTION_CRC32_SOURCE"
+CAUTION_CRC32_CONTENT = b"FORMATSCOUT_SYNTHETIC_CAUTION_CRC_SOURCE"  # same length as the md5 one
 UNINDEXED_CONTENT = b"FORMATSCOUT_SYNTHETIC_UNINDEXED_FILE_NO_HASH_MATCH"
 
 CHD_EMBEDDED_SHA1 = _synthetic_sha1("chd-embedded-rawsha1")
@@ -115,7 +115,7 @@ ERA_NONE_TRAP_TITLE = "Untracked PC Game (USA)"
 def build_synthetic_index() -> dict[str, dict]:
     """Raw dict matching hash_index.json's real schema (verified against
     hash_lookup.py/classify.py and a handful of real entries):
-    {sha1_hex: {title, platform, era, source, md5?, crc32?}}.
+    {sha1_hex: {title, platform, era, source, md5?, crc32?, size?}}.
 
     Exactly 5 entries:
       1. sha1-only, no md5/crc32 keys at all (mirrors a real record sourced
@@ -155,6 +155,7 @@ def build_synthetic_index() -> dict[str, dict]:
             "source": "synthetic-fixture",
             "md5": caution_md5_hashes["md5"],
             "crc32": caution_crc32_hashes["crc32"],
+            "size": len(CAUTION_MD5_CONTENT),
         },
         CHD_EMBEDDED_SHA1: {
             "title": "Synthetic CHD Disc (USA)",

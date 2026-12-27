@@ -97,6 +97,17 @@ def extract_embedded_sha1(path: Path) -> str | None:
         return None
 
 
+def unsupported_version(path: Path) -> int | None:
+    """The header version of a CHD that is not version 5, or None for a
+    version 5 file, a file without the CHD magic, and one that cannot be read."""
+    try:
+        with path.open("rb") as fh:
+            prefix = _read_header_prefix(fh)
+    except (OSError, struct.error):
+        return None
+    return prefix[1] if prefix is not None and prefix[1] != _SUPPORTED_VERSION else None
+
+
 def _parse_cht2_payload(payload: bytes) -> tuple[str, ...]:
     """Turn a CHT2 text payload into evidence codes.
 

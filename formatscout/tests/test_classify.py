@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from formatscout.tests import smart_media_fixtures as fx
 
 
@@ -99,11 +101,50 @@ class TestDispatchStates:
         assert result.computed_sha1 is None
 
 
+class TestWeakHashScope:
+    """An md5 or crc32 match counts only with a matching recorded size and in
+    the supplied era, and never reads as verified."""
+
+    @pytest.mark.parametrize("content", [fx.CAUTION_MD5_CONTENT, fx.CAUTION_CRC32_CONTENT])
+    @pytest.mark.parametrize("size, era", [(None, "ps1"), (41, "ps1"), (40, "ps2"), (40, None)])
+    def test_out_of_scope_hit_is_ignored(self, tmp_path: Path, content: bytes, size, era):
+        import json
+        raw = fx.build_synthetic_index()
+        raw[fx.CAUTION_ENTRY_SHA1]["size"] = size
+        index_path = tmp_path / "index.json"
+        index_path.write_text(json.dumps(raw), encoding="utf-8")
+        game_file = tmp_path / "game.bin"
+        game_file.write_bytes(content)
+
+        from formatscout.classify import classify
+        result = classify(game_file, "no title match either", era, index_path=index_path)
+
+        assert (result.status, result.hash_kind) == ("not_in_index", None)
+
+
 # ---------------------------------------------------------------------------
 # is_chd carve-out, md5/crc32 tiers must be skipped entirely for .chd
 # ---------------------------------------------------------------------------
 
 class TestChdCarveOut:
+    @pytest.mark.parametrize("version", [1, 3, 4, 6])
+    def test_unsupported_version_is_unchecked_even_when_the_title_matches(self, tmp_path: Path, monkeypatch, version):
+        """The v5 rawsha1 offset holds an indexed hash and the title matches:
+        neither may turn into a caution, verified or mismatch."""
+        import struct
+        fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
+        data = bytearray(fx.build_synthetic_chd(fx.CHD_EMBEDDED_SHA1))
+        struct.pack_into(">I", data, 12, version)
+        chd_file = tmp_path / "game.chd"
+        chd_file.write_bytes(data)
+
+        result = _classify(chd_file, title=fx.TITLE_QUERY_ABOVE_THRESHOLD, era="ps1")
+
+        assert result.status == "unchecked"
+        assert [issue.code for issue in result.issues] == ["CHD_VERSION_UNSUPPORTED"]
+        assert result.computed_sha1 == fx.hashes_for(bytes(data))["sha1"]
+        assert (result.hash_kind, result.matched_title) == (None, None)
+
     def test_caution_via_embedded_rawsha1_claim(self, tmp_path: Path, monkeypatch):
         index_path = fx.write_synthetic_index(tmp_path)
         fx.patch_classify_index(monkeypatch, index_path)

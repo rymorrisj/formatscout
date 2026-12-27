@@ -107,6 +107,19 @@ class TestLookupDispatch:
         assert result.confidence == 0.75
         assert "crc32 match" in result.reason
 
+    @pytest.mark.parametrize("content", [fx.CAUTION_MD5_CONTENT, fx.CAUTION_CRC32_CONTENT])
+    @pytest.mark.parametrize("size", [None, 41, "40", True])
+    def test_weak_hit_needs_a_matching_recorded_size(self, tmp_path: Path, content: bytes, size):
+        import json
+        raw = fx.build_synthetic_index()
+        raw[fx.CAUTION_ENTRY_SHA1]["size"] = size
+        index_path = tmp_path / "index.json"
+        index_path.write_text(json.dumps(raw), encoding="utf-8")
+        game_file = tmp_path / "game.bin"
+        game_file.write_bytes(content)
+
+        assert _lookup(game_file, index_path) is None
+
     def test_no_match_returns_none(self, tmp_path: Path):
         index_path = fx.write_synthetic_index(tmp_path)
         game_file = tmp_path / "game.bin"
@@ -217,10 +230,10 @@ class TestLoadIndexMtimeCache:
         hash_lookup = _hash_lookup_module()
         index_path = fx.write_synthetic_index(tmp_path)
         hash_lookup._index_cache.clear()
-        real_json_load = hash_lookup.json.load
+        real_json_loads = hash_lookup.json.loads
 
-        def _load_then_change(fh, *args, **kwargs):
-            loaded = real_json_load(fh, *args, **kwargs)
+        def _load_then_change(text, *args, **kwargs):
+            loaded = real_json_loads(text, *args, **kwargs)
             if change == "size":
                 with open(index_path, "a", encoding="utf-8") as handle:
                     handle.write(" ")
@@ -229,7 +242,7 @@ class TestLoadIndexMtimeCache:
                 os.utime(index_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
             return loaded
 
-        monkeypatch.setattr(hash_lookup.json, "load", _load_then_change)
+        monkeypatch.setattr(hash_lookup.json, "loads", _load_then_change)
 
         index, _md5, _crc32 = hash_lookup.load_index(index_path)
 
@@ -245,15 +258,15 @@ class TestLoadIndexMtimeCache:
         moving = fx.write_synthetic_index(tmp_path / "b")
         hash_lookup._index_cache.clear()
         hash_lookup.load_index(good)
-        real_json_load = hash_lookup.json.load
+        real_json_loads = hash_lookup.json.loads
 
-        def _load_then_touch(fh, *args, **kwargs):
-            loaded = real_json_load(fh, *args, **kwargs)
+        def _load_then_touch(text, *args, **kwargs):
+            loaded = real_json_loads(text, *args, **kwargs)
             stat = moving.stat()
             os.utime(moving, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
             return loaded
 
-        monkeypatch.setattr(hash_lookup.json, "load", _load_then_touch)
+        monkeypatch.setattr(hash_lookup.json, "loads", _load_then_touch)
         hash_lookup.load_index(moving)
 
         assert list(hash_lookup._index_cache) == [good]

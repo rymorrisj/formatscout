@@ -327,6 +327,8 @@ def _detect(
     # path.open("rb") only to fail.
     index_warning: str | None = None
     weak_hit: ScanResult | None = None
+    target_index: Path | None = None
+    index_missing = False
     resolved_index: Path | None = None  # set only once lookup() ran without error
     if path.is_file():
         try:
@@ -350,12 +352,12 @@ def _detect(
             # above is separate and unchanged.
             _hash_lookup._report_index_failure(f"{index_warning} (while scanning {str(path)!r})")
         except Exception as exc:
-            # Quiet by design: FileNotFoundError for an index path that does
-            # not exist (only reachable with a custom or patched index path,
-            # the default is downloaded instead) means "no index built", and
-            # the same exception type can also come from the input file
-            # vanishing mid-scan, which is not an index problem. Everything
+            # A FileNotFoundError is either a missing custom index (reported as
+            # INDEX_MISSING) or the input file vanishing mid-scan. Everything
             # else here is an input-file read error.
+            index_missing = (
+                isinstance(exc, FileNotFoundError) and target_index is not None and not target_index.exists()
+            )
             log.warning("Hash lookup failed for '%s': %s", path, exc, exc_info=True)
 
     if weak_hit is not None:
@@ -384,6 +386,8 @@ def _detect(
         result.warnings.append(index_warning)
     if index_warning is not None and all(issue.code != INDEX_UNAVAILABLE for issue in result.issues):
         result.issues += (Issue(INDEX_UNAVAILABLE, index_warning),)
+    if index_missing:
+        result.issues += (Issue("INDEX_MISSING", "index file not found, hash tier skipped"),)
     return result
 
 

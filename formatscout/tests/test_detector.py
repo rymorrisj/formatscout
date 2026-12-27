@@ -434,7 +434,7 @@ def _weak_hash_index(tmp_path: Path, content: bytes, era: str, kind: str = "md5"
     sha1 key is unrelated, so lookup() reports an md5/crc32 hit."""
     from formatscout.tests.builders import index as index_builder
     hashes = fx.hashes_for(content)
-    entry = index_builder.IndexEntry("f" * 40, "Weak Hash Game (USA)", era, "Synthetic Platform", **{kind: hashes[kind]})
+    entry = index_builder.IndexEntry("f" * 40, "Weak Hash Game (USA)", era, "Synthetic Platform", size=len(content), **{kind: hashes[kind]})
     index_dir = tmp_path / "idx"
     index_dir.mkdir()
     return index_builder.write_index_v1(index_dir / "index.json", [entry])
@@ -733,7 +733,7 @@ class TestChdTitleResolution:
         assert [issue.code for issue in result.issues] == ["INDEX_UNAVAILABLE"]
         assert len(result.warnings) == 1
 
-    def test_missing_index_skips_silently(self, tmp_path: Path, monkeypatch):
+    def test_missing_index_is_reported_as_an_issue(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
 
         _no_index(monkeypatch, tmp_path)
@@ -741,7 +741,8 @@ class TestChdTitleResolution:
 
         result = _detect(_chd_file(tmp_path, "Ico (USA).chd"))
 
-        assert (result.era, result.issues) == (None, ())
+        assert result.era is None
+        assert _codes(result) == ["INDEX_MISSING"]
 
     def test_title_match_error_never_escapes_detect(self, tmp_path: Path, monkeypatch):
         from formatscout import detector

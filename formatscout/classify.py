@@ -6,7 +6,7 @@ from .index_errors import INDEX_UNAVAILABLE, IndexUnavailable
 from .index_path import coerce_index_path, resolve_index_path
 from .result import ClassifyResult, HashKind, Issue, IssueCode
 from .utils.text import one_line
-from .validators.chd_validator import extract_embedded_sha1
+from .validators.chd_validator import extract_embedded_sha1, unsupported_version
 
 # Override hook for the index path (None: explicit argument, then
 # FORMATSCOUT_INDEX_PATH, then the default cache; see index_path.py). The test
@@ -92,6 +92,13 @@ def classify(
             lookup_sha1 = embedded
             sha1_kind = "chd_rawsha1"
         else:
+            version = unsupported_version(path)
+            if version is not None:
+                message = f"CHD header version {version} is not supported, only version 5 is read"
+                return ClassifyResult(
+                    status="unchecked", computed_sha1=computed_sha1, matched_title=None, similarity=None,
+                    reason=message, issues=(*issues, Issue(IssueCode.CHD_VERSION_UNSUPPORTED, message)),
+                )
             issues.append(Issue(
                 "CHD_RAWSHA1_MISSING", "no usable embedded rawsha1 in the CHD header, raw file sha1 looked up instead",
             ))
@@ -115,18 +122,22 @@ def classify(
             matched_era=_entry_era(index[lookup_sha1]), hash_kind=sha1_kind, issues=tuple(issues),
         )
 
-    if not is_chd:
-        if hashes.md5 in md5_index:
+    # A weak hit counts only when the entry's recorded size equals the file's
+    # and its era is the supplied one. Entries without a size never count.
+    if not is_chd and era:
+        entry = _hash_lookup.weak_entry(md5_index, hashes.md5, path)
+        if entry is not None and _entry_era(entry) == era:
             return ClassifyResult(
                 status="caution", computed_sha1=computed_sha1, matched_title=None, similarity=None,
                 reason=f"md5 match, no sha1 match: {hashes.md5}",
-                matched_era=_entry_era(md5_index[hashes.md5]), hash_kind="md5", issues=tuple(issues),
+                matched_era=era, hash_kind="md5", issues=tuple(issues),
             )
-        if hashes.crc32 in crc32_index:
+        entry = _hash_lookup.weak_entry(crc32_index, hashes.crc32, path)
+        if entry is not None and _entry_era(entry) == era:
             return ClassifyResult(
                 status="caution", computed_sha1=computed_sha1, matched_title=None, similarity=None,
                 reason=f"crc32 match, no sha1 match: {hashes.crc32}",
-                matched_era=_entry_era(crc32_index[hashes.crc32]), hash_kind="crc32", issues=tuple(issues),
+                matched_era=era, hash_kind="crc32", issues=tuple(issues),
             )
 
     match: TitleMatch | None = None
@@ -171,7 +182,7 @@ def classify(
 
     return ClassifyResult(
         status="not_in_index", computed_sha1=computed_sha1, matched_title=None, similarity=None,
-        reason="no sha1/md5/crc32 match and no confident title match in hash_index.json",
+        reason="no sha1 match, no size-checked md5/crc32 match and no confident title match in hash_index.json",
         issues=tuple(issues),
     )
 

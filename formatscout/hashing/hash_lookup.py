@@ -515,6 +515,20 @@ def hash_file(path: Path) -> HashFileResult:
         crc32=format(crc & 0xFFFFFFFF, "08x"),
     )
 
+def weak_entry(table: dict[str, dict], digest: str, path: Path) -> dict | None:
+    """The md5 or crc32 *table* entry for *digest*, but only when its recorded
+    size equals the size of the file at *path*. An entry with no size, or a
+    file that can no longer be read, gives None."""
+    entry = table.get(digest)
+    if entry is None:
+        return None
+    size = entry.get("size")
+    try:
+        return entry if type(size) is int and size == path.stat().st_size else None
+    except OSError:
+        return None
+
+
 
 def lookup(path: Path, index_path: Path) -> ScanResult | None:
     """Tier-1 identification: match a file's hashes against the hash index
@@ -523,13 +537,12 @@ def lookup(path: Path, index_path: Path) -> ScanResult | None:
     Three descending tiers, each with its own confidence:
 
       sha1  (1.0)  Cryptographic digest. Treat a hit as identification.
-      md5   (0.85) Broken against deliberate collisions, and the index
-                   stores no file sizes yet, so a chance collision cannot be
-                   ruled out. Corroboration, not proof.
+      md5   (0.85) Broken against deliberate collisions. Counts only when the
+                   entry's recorded size matches. Corroboration, not proof.
       crc32 (0.75) NOT a cryptographic digest. A 32-bit error-detection
                    checksum, not a hash: collisions exist by the
                    pigeonhole principle at ~2**32 inputs and can be
-                   constructed on purpose.
+                   constructed on purpose. Also needs a size match.
 
                    A hit is a hint the file is probably the indexed
                    title, never proof. Do not use this tier to
@@ -538,10 +551,10 @@ def lookup(path: Path, index_path: Path) -> ScanResult | None:
     Result tags (see _hit()): only a sha1 hit on a non-CHD file is
     authoritative (and only when the entry has an era). The CHD embedded
     rawsha1 is a claim read from a forgeable header and is never checked
-    against the hunks; md5 is corroboration only (the index stores no file
-    sizes yet, so a collision cannot be ruled out); crc32 is a hint. Those
-    three yield status "guess". An entry without an era yields status
-    "unsupported" (detect() falls through on those).
+    against the hunks; md5 is corroboration only; crc32 is a hint. Both need
+    a size match (see weak_entry()). Those three yield status "guess". An
+    entry without an era yields status "unsupported" (detect() falls through
+    on those).
     """
     index, md5_index, crc32_index = load_index(index_path)
     if not index:
@@ -569,11 +582,11 @@ def lookup(path: Path, index_path: Path) -> ScanResult | None:
     if entry is not None:
         return _hit(entry, 1.0, f"sha1 match: {hashes.sha1}", Method.HASH_SHA1, proof=True)
 
-    entry = md5_index.get(hashes.md5)
+    entry = weak_entry(md5_index, hashes.md5, path)
     if entry is not None:
         return _hit(entry, 0.85, f"md5 match: {hashes.md5}", Method.HASH_MD5, proof=False)
 
-    entry = crc32_index.get(hashes.crc32)
+    entry = weak_entry(crc32_index, hashes.crc32, path)
     if entry is not None:
         return _hit(entry, 0.75, f"crc32 match: {hashes.crc32}", Method.HASH_CRC32, proof=False)
 

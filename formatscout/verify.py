@@ -32,9 +32,11 @@ def verify(
     oversized or corrupt index) returns status="unchecked" with an
     INDEX_UNAVAILABLE issue (computed_sha1 is still set), or raises
     IndexUnavailable with strict=True. A missing custom index file
-    (FileNotFoundError) is treated as an empty index.
+    (FileNotFoundError) is treated as an empty index, with an INDEX_MISSING
+    issue.
     """
     explicit_index = coerce_index_path(index_path)
+    issues: tuple[Issue, ...] = ()
     computed_sha1 = _hash_lookup.hash_file(path).sha1
 
     try:
@@ -43,6 +45,7 @@ def verify(
             index, _md5_index, _crc32_index = _hash_lookup.load_index(resolved_index)
         except FileNotFoundError:
             index = {}
+            issues = (Issue("INDEX_MISSING", "index file not found, treated as an empty index"),)
     except IndexUnavailable as exc:
         if strict:
             raise
@@ -62,6 +65,7 @@ def verify(
             computed_sha1=computed_sha1,
             expected_sha1=expected_sha1,
             reason=f"sha1 {computed_sha1} not found in hash_index.json",
+            issues=issues,
         )
 
     if computed_sha1 == expected_sha1:

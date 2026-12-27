@@ -1,7 +1,7 @@
 """Hash index builders, schema v1 (builder only).
 
 Schema v1 is the on-disk shape hash_lookup parses: a JSON object mapping a
-lowercase sha1 hex string to {title, platform, era, source, md5?, crc32?}.
+lowercase sha1 hex string to {title, platform, era, source, md5?, crc32?, size?}.
 Variants here cover the failure shapes a loader must survive: invalid JSON,
 truncated JSON, a non-object top level, a non-object entry, and an index that
 is valid but keyed by the wrong hash for the content under test.
@@ -28,6 +28,7 @@ class IndexEntry:
     platform: str | None = None
     md5: str | None = None
     crc32: str | None = None
+    size: int | None = None
 
     def as_record(self) -> dict:
         record: dict = {"title": self.title, "platform": self.platform, "era": self.era, "source": SOURCE}
@@ -35,13 +36,15 @@ class IndexEntry:
             record["md5"] = self.md5
         if self.crc32 is not None:
             record["crc32"] = self.crc32
+        if self.size is not None:
+            record["size"] = self.size
         return record
 
 
 def entry_for(content: bytes, *, title: str, era: str | None, platform: str | None = None) -> IndexEntry:
     """Entry whose sha1/md5/crc32 are the real hashes of *content*."""
     h = hashes_for(content)
-    return IndexEntry(h["sha1"], title, era, platform, md5=h["md5"], crc32=h["crc32"])
+    return IndexEntry(h["sha1"], title, era, platform, md5=h["md5"], crc32=h["crc32"], size=len(content))
 
 
 def wrong_hash_entry(content: bytes, *, title: str, era: str | None, platform: str | None = None) -> IndexEntry:
