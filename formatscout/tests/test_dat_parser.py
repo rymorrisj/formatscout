@@ -155,3 +155,44 @@ class TestParseDat:
             self._call(path)
         assert "Failed to parse DAT file" in str(exc_info.value)
         assert "broken.dat" in str(exc_info.value)
+
+    @pytest.mark.parametrize("raw, expected", [("123", 123), ("", None), ("-1", None), ("x", None)])
+    def test_size_is_recorded_only_when_numeric(self, tmp_path: Path, raw: str, expected):
+        path = tmp_path / "game.dat"
+        path.write_text(
+            f'<datafile><game name="G"><rom name="g" size="{raw}" sha1="{"1" * 40}"/></game></datafile>',
+            encoding="utf-8",
+        )
+        assert self._call(path)[0].get("size") == expected
+
+
+_BODY = '<datafile><game name="G"><rom name="g" sha1="' + "1" * 40 + '"/></game></datafile>'
+_ENTITY = '[<!ENTITY a "aaaa">]'
+
+
+class TestDtdGuard:
+    def _call(self, path: Path) -> list[dict]:
+        from formatscout.hashing.dat_parser import parse_dat
+        return parse_dat(path)
+
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+    @pytest.mark.parametrize("doctype", [
+        f"<!DOCTYPE datafile {_ENTITY}>",
+        f'<!DOCTYPE datafile SYSTEM "a]b" {_ENTITY}>',
+        "<!DOCTYPE datafile [<!ELEMENT datafile ANY>]>",
+    ])
+    def test_internal_subset_is_refused(self, tmp_path: Path, doctype: str, encoding: str):
+        path = tmp_path / "evil.dat"
+        path.write_text(f'<?xml version="1.0" encoding="{encoding}"?>{doctype}{_BODY}', encoding=encoding)
+
+        with pytest.raises(ValueError, match="internal subset"):
+            self._call(path)
+
+    def test_external_logiqx_doctype_is_accepted(self, tmp_path: Path):
+        path = tmp_path / "real.dat"
+        path.write_text(
+            '<?xml version="1.0"?>\n<!DOCTYPE datafile PUBLIC "-//Logiqx//DTD ROM Management Datafile//EN" '
+            f'"http://www.logiqx.com/Dats/datafile.dtd">\n{_BODY}',
+            encoding="utf-8",
+        )
+        assert len(self._call(path)) == 1

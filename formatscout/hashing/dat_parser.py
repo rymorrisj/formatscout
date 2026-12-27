@@ -1,6 +1,7 @@
 import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.parsers import expat
 
 from ..constants import DAT_FILE_READ_CAP_BYTES
 
@@ -62,41 +63,36 @@ def _resolve_era_from_platform(platform: str | None) -> str | None:
     return None
 
 
-def _reject_internal_entities(raw: bytes, path: Path) -> None:
-    """Refuse a DAT whose DOCTYPE declares entities in its internal subset.
+class _PrologDone(Exception):
+    """Stops the pre-parse at the root element."""
 
-    xml.etree.ElementTree expands internal entity declarations. That makes
-    it vulnerable to entity-expansion denial of service on untrusted input, 
-    and DAT files are third-party downloads.
 
-    Two reasons this is rejected up front instead of mitigated:
-    - defusedxml, the usual mitigation, is a new runtime dependency this
-      package does not have.
-    - This Python's C XMLParser exposes no expat handle to install entity
-      handlers on.
+def _reject_internal_dtd(raw: bytes, path: Path) -> None:
+    """Refuse a DAT whose DOCTYPE has an internal subset, the only place an
+    entity can be declared: ElementTree expands those and never fetches an
+    external DTD. The plain external DOCTYPE of real Logiqx, Redump and
+    No-Intro files is accepted.
 
-    Only the internal subset (the bracketed section of a DOCTYPE) is
-    inspected. That is the sole place an entity can be declared: external
-    DTDs are never fetched by ElementTree's default parser, so the
-    external DOCTYPE real Logiqx/Redump/No-Intro DATs carry stays valid.
-
-    The bracket scan is textual, not a real DTD parse. A "]" appearing
-    before the internal subset (inside a quoted SYSTEM identifier, say)
-    ends the inspected window early and lets a later entity declaration
-    through.
+    expat reads the prolog itself, so the encoding and quoting of the file
+    cannot hide a declaration. Reading stops at the root element.
     """
-    doctype = raw.find(b"<!DOCTYPE")
-    if doctype == -1:
-        return
-    subset_start = raw.find(b"[", doctype)
-    subset_end = raw.find(b"]", doctype)
-    if subset_start == -1 or subset_end <= subset_start:
-        return
-    if b"<!ENTITY" in raw[subset_start:subset_end]:
-        raise ValueError(
-            f"Failed to parse DAT file {path}: refusing a document that declares "
-            "XML entities in its DOCTYPE internal subset (entity-expansion risk)"
-        )
+    def on_doctype(_name, _system_id, _public_id, has_internal_subset):
+        if has_internal_subset:
+            raise ValueError(
+                f"Failed to parse DAT file {path}: refusing a document whose DOCTYPE has an "
+                "internal subset (entity expansion risk)"
+            )
+
+    def on_element(_name, _attrs):
+        raise _PrologDone
+
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = on_doctype
+    parser.StartElementHandler = on_element
+    try:
+        parser.Parse(raw, True)
+    except (_PrologDone, expat.ExpatError):
+        pass  # malformed XML is reported by ET.fromstring()
 
 
 def parse_dat(path: Path) -> list[dict]:
@@ -111,7 +107,7 @@ def parse_dat(path: Path) -> list[dict]:
         )
 
     raw = path.read_bytes()
-    _reject_internal_entities(raw, path)
+    _reject_internal_dtd(raw, path)
 
     try:
         root = ET.fromstring(raw)
@@ -154,6 +150,9 @@ def parse_dat(path: Path) -> list[dict]:
                 "era": _resolve_era_from_platform(platform),
                 "source": source,
             }
+            size = rom.get("size") or ""
+            if size.isascii() and size.isdigit() and len(size) <= 18:
+                record["size"] = int(size)
             if sha1:
                 record["sha1"] = sha1
             if md5:
