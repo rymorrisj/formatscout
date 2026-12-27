@@ -10,6 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -839,6 +840,21 @@ def _left_in_place(exc: Exception, path: Path) -> IndexIntegrityError:
     )
 
 
+def _string_sharer() -> Callable[[dict], dict]:
+    """A json object_hook that keeps one copy of each repeated title, platform
+    and source string. It cuts a parsed real index by about a quarter."""
+    seen: dict[str, str] = {}
+
+    def share(entry: dict) -> dict:
+        for key in ("title", "platform_name", "platform", "source"):
+            value = entry.get(key)
+            if type(value) is str:
+                entry[key] = seen.setdefault(value, value)
+        return entry
+
+    return share
+
+
 def _parse_index(index_path: Path, *, pin: str | None = None) -> tuple[dict, dict, dict]:
     """(mtime_ns, size)-cached parse of *index_path* into (sha1, md5, crc32)
     indices. The cache holds one entry (see _index_cache): a different path
@@ -876,7 +892,7 @@ def _parse_index(index_path: Path, *, pin: str | None = None) -> tuple[dict, dic
                 raise IndexIntegrityError("index file does not match the pinned sha256")
             text = raw.decode("utf-8")
             del raw
-            index = json.loads(text)
+            index = json.loads(text, object_hook=_string_sharer())
             del text
         except (ValueError, RecursionError) as exc:  # JSONDecodeError, UnicodeDecodeError
             raise IndexIntegrityError(f"index file is not valid JSON ({exc})") from exc

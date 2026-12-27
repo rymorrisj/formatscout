@@ -39,6 +39,8 @@ First stable release. The README's Stability section says what counts as breakin
   file was `not_in_index`. `detect()` adds the same issue.
 - The README has an Offline use section.
 - Public modules define `__all__`.
+- A parsed index takes about a quarter less memory, because repeated strings are
+  stored once.
 - Releases are built, attested and published by GitHub Actions. Python 3.14 is
   tested.
 

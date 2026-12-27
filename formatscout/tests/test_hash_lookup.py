@@ -1,5 +1,6 @@
 """Tests for formatscout.hashing.hash_lookup."""
 
+import json
 import os
 from pathlib import Path
 
@@ -323,3 +324,18 @@ class TestLoadIndexMtimeCache:
 
         with pytest.raises(FileNotFoundError):
             hash_lookup.load_index(missing)
+
+
+def test_repeated_index_strings_share_one_object(tmp_path: Path):
+    from formatscout.hashing import hash_lookup
+
+    entry = {"title": "Same", "platform_name": "Sony - PlayStation", "platform": "ps1", "source": "dat", "size": 1}
+    data = {digit * 40: {**entry, "md5": digit * 32, "crc32": digit * 8} for digit in "ab"}
+    path = tmp_path / "index.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    index, _md5, _crc32 = hash_lookup.load_index(path)
+
+    assert index == data
+    first, second = index.values()
+    assert all(first[key] is second[key] for key in ("title", "platform_name", "platform", "source"))
