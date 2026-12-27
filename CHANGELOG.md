@@ -5,6 +5,41 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-26
+
+### Changed
+- **Breaking:** `era` is now `platform` across the public API: `ScanResult.platform`,
+  `Candidate.platform`, `classify(platform=)`, `ClassifyResult.matched_platform`,
+  the `Platform` type and `IssueCode.WRONG_PLATFORM`. There are no aliases.
+  Emitted values (`ps1`, `win98`, ...) are the same, and the issue code string
+  is still `WRONG_ERA`.
+- **Breaking:** the old `ScanResult.platform`, the DAT system name of an index
+  match such as `Sega - Dreamcast`, is now `ScanResult.platform_name`.
+- The index file format is unchanged and keeps its `era` and `platform` keys.
+- `detect()` and `verify()` add an `INDEX_MISSING` issue when a custom index file
+  does not exist, as `classify()` already did.
+- `build_index` records each file's size.
+- Releases are built, attested and published by GitHub Actions. Python 3.14 is
+  tested.
+
+### Security
+- The default cached index is checked against the pinned sha256 on every read,
+  using the same bytes that are parsed. Before, a file that kept its size and
+  mtime was trusted, and one without a download record was never checked.
+- The default cache accepts only the pinned index. Any other file there without
+  a download record is left in place and raises `IndexIntegrityError`, and
+  `build_index` refuses to write there. Use `FORMATSCOUT_INDEX_PATH` or
+  `index_path=` for your own index. This supersedes the 0.1.4 behavior.
+- A DAT whose DOCTYPE has an internal subset is refused by expat before parsing.
+  The earlier text scan missed UTF-16 files and a `]` inside a quoted identifier.
+
+### Fixed
+- `classify()` returns `unchecked` with `CHD_VERSION_UNSUPPORTED` for a CHD whose
+  header version is not 5, instead of a possible `mismatch` from its title.
+- An md5 or crc32 match counts only when the index entry records a size equal to
+  the file's and, in `classify()`, belongs to the supplied platform. The published
+  index has no sizes yet, so these tiers do not match with it.
+
 ## [0.2.0] - 2026-11-16
 
 ### Added
