@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from ..index_errors import IndexIntegrityError, IndexUnavailable
-from ..result import HashFileResult, Method, ScanResult, Status
+from ..result import HashFileResult, Issue, IssueCode, Method, ScanResult, Status
+from ..utils.text import one_line
 from ..validators.chd_validator import extract_embedded_sha1
 
 __all__ = ["hash_file"]
@@ -537,13 +538,35 @@ def weak_entry(table: dict[str, dict], digest: str, path: Path) -> dict | None:
         return None
 
 
+def size_conflict(entry: dict, path: Path) -> str | None:
+    """Why a sha1 hit on *entry* cannot be trusted for the file at *path*: its
+    recorded size is not the file's size. None when they agree or the entry has
+    no size. Logged as a warning, since it means a wrong index or a collision."""
+    recorded = entry.get("size")
+    if recorded is None:
+        return None
+    try:
+        actual = path.stat().st_size
+    except OSError:
+        actual = None
+    if type(recorded) is int and recorded == actual:
+        return None
+    message = one_line(
+        f"sha1 match rejected: the index entry records size {recorded!r} but the file has {actual} bytes", limit=200,
+    )
+    log.warning("%s (%r)", message, str(path))
+    return message
+
+
 def lookup(path: Path, index_path: Path) -> ScanResult | None:
     """Tier-1 identification: match a file's hashes against the hash index
     (downloaded and cached on first use, see _fetch_default_index()).
 
     Three descending tiers, each with its own confidence:
 
-      sha1  (1.0)  Cryptographic digest. Treat a hit as identification.
+      sha1  (1.0)  Cryptographic digest. Treat a hit as identification, unless
+                   the entry records another file size: then the result has
+                   no platform and a SIZE_MISMATCH issue.
       md5   (0.85) Broken against deliberate collisions. Counts only when the
                    entry's recorded size matches. Corroboration, not proof.
       crc32 (0.75) NOT a cryptographic digest. A 32-bit error-detection
@@ -587,6 +610,12 @@ def lookup(path: Path, index_path: Path) -> ScanResult | None:
 
     entry = index.get(hashes.sha1)
     if entry is not None:
+        conflict = size_conflict(entry, path)
+        if conflict is not None:
+            return ScanResult(
+                title=None, platform_name=None, platform=None, confidence=0.0, reason=conflict, warnings=[conflict],
+                status=Status.UNSUPPORTED, issues=(Issue(IssueCode.SIZE_MISMATCH, conflict),),
+            )
         return _hit(entry, 1.0, f"sha1 match: {hashes.sha1}", Method.HASH_SHA1, proof=True)
 
     entry = weak_entry(md5_index, hashes.md5, path)

@@ -774,7 +774,7 @@ class TestPublicSurface:
     def test_issue_code_values(self):
         assert {code.name for code in IssueCode} == {code.value for code in IssueCode} == {
             "CLAIM_UNVERIFIED", "HASH_WEAK", "CONFLICTING_EVIDENCE", "WRONG_PLATFORM", "AMBIGUOUS_CONTAINER",
-            "UNSUPPORTED_LAYOUT", "CHD_VERSION_UNSUPPORTED", "CHD_NOT_COMPARABLE", "CHD_RAWSHA1_MISSING",
+            "UNSUPPORTED_LAYOUT", "SIZE_MISMATCH", "CHD_VERSION_UNSUPPORTED", "CHD_NOT_COMPARABLE", "CHD_RAWSHA1_MISSING",
             "CHD_HEADER_TRUNCATED", "CHD_HEADER_INVALID", "INDEX_UNAVAILABLE", "INDEX_MISSING", "HASH_FAILED",
             "POINTER_REJECTED", "UNEXPECTED_ERROR",
         }

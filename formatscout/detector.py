@@ -298,6 +298,7 @@ def _detect(
     # path.open("rb") only to fail.
     index_warning: str | None = None
     weak_hit: ScanResult | None = None
+    rejected_hit: ScanResult | None = None  # no platform; may carry SIZE_MISMATCH
     target_index: Path | None = None
     index_missing = False
     resolved_index: Path | None = None  # set only once lookup() ran without error
@@ -311,6 +312,8 @@ def _detect(
                     weak_hit = result
                 else:
                     return result
+            elif result is not None:
+                rejected_hit = result
         except IndexUnavailable as exc:
             # The index itself could not be obtained or trusted: surface it on
             # the result so callers can tell "no hash match" from "hash tier
@@ -351,6 +354,9 @@ def _detect(
     if resolved_index is not None and _wants_title_resolution(path, result):
         result = _resolve_container_by_title(path, result, resolved_index)
 
+    if rejected_hit is not None:
+        result.issues += rejected_hit.issues
+        result.warnings.extend(rejected_hit.warnings)
     if index_warning is not None and index_warning not in result.warnings:
         result.warnings.append(index_warning)
     if index_warning is not None and all(issue.code != INDEX_UNAVAILABLE for issue in result.issues):

@@ -132,6 +132,15 @@ def classify(
                 reason=f"CHD header rawsha1 claim matches an index entry (unverified): {lookup_sha1}",
                 matched_platform=_entry_platform(index[lookup_sha1]), hash_kind=sha1_kind, issues=tuple(issues),
             )
+        conflict = _hash_lookup.size_conflict(index[lookup_sha1], path)
+        if conflict is not None:
+            indexed_title = index[lookup_sha1].get("title")
+            return ClassifyResult(
+                status="mismatch", computed_sha1=computed_sha1,
+                matched_title=indexed_title if isinstance(indexed_title, str) else None, similarity=None,
+                reason=conflict, matched_platform=_entry_platform(index[lookup_sha1]), hash_kind=sha1_kind,
+                issues=(*issues, Issue(IssueCode.SIZE_MISMATCH, conflict)),
+            )
         return ClassifyResult(
             status="verified", computed_sha1=computed_sha1, matched_title=None, similarity=None,
             reason=f"sha1 match: {lookup_sha1}",

@@ -164,6 +164,8 @@ class IssueCode(StrEnum):
         container whose platform could not be read.
     UNSUPPORTED_LAYOUT: a recognised container layout this package does not
         parse.
+    SIZE_MISMATCH: the file's sha1 is in the index, but the entry records another
+        file size, so the match is not trusted.
     CHD_VERSION_UNSUPPORTED: a CHD header version other than 5.
     CHD_NOT_COMPARABLE: the CHD's header hash cannot be compared with the index
         (a CD or GD-ROM image, or no recognised media tag).
@@ -181,6 +183,7 @@ class IssueCode(StrEnum):
     WRONG_PLATFORM = "WRONG_PLATFORM"
     AMBIGUOUS_CONTAINER = "AMBIGUOUS_CONTAINER"
     UNSUPPORTED_LAYOUT = "UNSUPPORTED_LAYOUT"
+    SIZE_MISMATCH = "SIZE_MISMATCH"
     CHD_VERSION_UNSUPPORTED = "CHD_VERSION_UNSUPPORTED"
     CHD_NOT_COMPARABLE = "CHD_NOT_COMPARABLE"
     CHD_RAWSHA1_MISSING = "CHD_RAWSHA1_MISSING"
@@ -331,10 +334,11 @@ class VerifyResult:
             gets a new sha1 that is not in the index, so it lands here.
         "matched", computed sha1 is in the hash index and equals
             expected_sha1. The comparison is exact and case-sensitive;
-            expected_sha1 is not normalized.
+            expected_sha1 is not normalized. Never from an md5 or crc32.
         "mismatched", computed sha1 is in the hash index but differs from
             expected_sha1. In practice this means the file is a different
-            indexed file.
+            indexed file. Also when the index entry records another file size
+            than the file has, whatever expected_sha1 is (issue SIZE_MISMATCH).
         "unchecked", the file hashed fine but the hash index could not be
             obtained or used (offline mode, download backoff or failure, an
             oversized or corrupt index, an unreadable index file), so no
@@ -347,7 +351,8 @@ class VerifyResult:
     embedded CHD rawsha1 is not used here.
 
     issues: keyword-only, defaulted. Issue(code, message) tuples:
-    "INDEX_UNAVAILABLE" for "unchecked", "INDEX_MISSING" when a missing custom
+    "INDEX_UNAVAILABLE" for "unchecked", "SIZE_MISMATCH" for "mismatched" when
+    the recorded size disagrees, "INDEX_MISSING" when a missing custom
     index file was treated as empty.
     """
     status: Literal["matched", "mismatched", "not_in_index", "unchecked"]
@@ -370,8 +375,9 @@ class ClassifyResult:
 
     status:
         "verified", the file's own sha1 exactly matches a hash_index.json
-            entry. Highest confidence, the only state that should ever read
-            as a positive confirmation. A CHD never reaches it: a CHD's
+            entry, and the entry's recorded size, if it has one, equals the
+            file's. Highest confidence, the only state that should ever read
+            as a positive confirmation. An md5 or crc32 match never gives it. A CHD never reaches it: a CHD's
             header rawsha1 is a claim that is not checked against the image
             data, so that hit is "caution".
         "caution", a weaker hit: either the sha1 of a CHD's header rawsha1
@@ -394,6 +400,10 @@ class ClassifyResult:
             and if one matches the status is still "mismatch" but
             matched_platform names that platform and the issue WRONG_PLATFORM is added.
             With platform=None the title search is skipped.
+            Also when the file's sha1 is in the index but the entry records
+            another file size. The issue SIZE_MISMATCH tells this case apart:
+            hash_kind is "sha1", matched_title is the entry's title and
+            similarity is None.
         "not_in_index", no hash matched and no confident title match either.
             Neutral, "we have no data on this file", not a warning.
         "unchecked", no classification was possible, for one of three reasons
@@ -414,7 +424,8 @@ class ClassifyResult:
     should use validators.chd_validator.extract_embedded_sha1 directly.
 
     matched_title/similarity are populated only for "mismatch": the specific
-    index title the fuzzy match landed on and its similarity ratio, useful
+    index title the fuzzy match landed on and its similarity ratio (None for
+    SIZE_MISMATCH), useful
     for logging, not required for handling the status itself.
 
     Keyword-only, defaulted additions (statuses and the fields above are
@@ -431,7 +442,8 @@ class ClassifyResult:
         "CHD_VERSION_UNSUPPORTED" or "CHD_NOT_COMPARABLE" for "unchecked", "INDEX_MISSING" when a missing custom index file was
         treated as empty, "CHD_RAWSHA1_MISSING" when a .chd had no usable
         embedded rawsha1 and its raw file sha1 was looked up instead,
-        "CLAIM_UNVERIFIED" on a CHD header rawsha1 hit, and "WRONG_PLATFORM" on a
+        "CLAIM_UNVERIFIED" on a CHD header rawsha1 hit, "SIZE_MISMATCH" on a
+        "mismatch" from a sha1 hit whose recorded size disagrees, and "WRONG_PLATFORM" on a
         "mismatch" whose best title match lies outside the supplied platform.
     """
     status: Literal["verified", "caution", "mismatch", "not_in_index", "unchecked"]

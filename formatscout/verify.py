@@ -70,6 +70,16 @@ def verify(
             issues=issues,
         )
 
+    conflict = _hash_lookup.size_conflict(index[computed_sha1], path)
+    if conflict is not None:
+        return VerifyResult(
+            status="mismatched",
+            computed_sha1=computed_sha1,
+            expected_sha1=expected_sha1,
+            reason=conflict,
+            issues=(Issue(IssueCode.SIZE_MISMATCH, conflict),),
+        )
+
     if computed_sha1 == expected_sha1:
         return VerifyResult(
             status="matched",

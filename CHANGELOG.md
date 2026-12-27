@@ -55,6 +55,10 @@ First stable release. The README's Stability section says what counts as breakin
 - The default cached index is checked against the pinned sha256 on every read,
   using the same bytes that are parsed. Before, a file that kept its size and
   mtime was trusted, and one without a download record was never checked.
+- A sha1 match is rejected when the index entry records another file size.
+  `classify()` returns `mismatch`, `verify()` returns `mismatched` and `detect()`
+  ignores the match, each with the new `SIZE_MISMATCH` issue. Before, it was
+  `verified`. An md5 or crc32 match is never `verified`, as before.
 - A DAT whose DOCTYPE has an internal subset is refused by expat before parsing.
   The earlier text scan missed UTF-16 files and a `]` inside a quoted identifier.
 
