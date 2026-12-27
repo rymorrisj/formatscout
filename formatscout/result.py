@@ -343,7 +343,8 @@ class VerifyResult:
             obtained or used (offline mode, download backoff or failure, an
             oversized or corrupt index, an unreadable index file), so no
             comparison was possible; computed_sha1 is still set. issues holds
-            an INDEX_UNAVAILABLE issue. verify(strict=True) raises
+            an INDEX_UNAVAILABLE issue, or INDEX_MISSING when there is no
+            file at a custom index path. verify(strict=True) raises
             IndexUnavailable instead. A file that cannot be read still raises
             OSError.
 
@@ -352,8 +353,8 @@ class VerifyResult:
 
     issues: keyword-only, defaulted. Issue(code, message) tuples:
     "INDEX_UNAVAILABLE" for "unchecked", "SIZE_MISMATCH" for "mismatched" when
-    the recorded size disagrees, "INDEX_MISSING" when a missing custom
-    index file was treated as empty.
+    the recorded size disagrees, "INDEX_MISSING" for "unchecked" when a custom
+    index file does not exist.
     """
     status: Literal["matched", "mismatched", "not_in_index", "unchecked"]
     computed_sha1: str
@@ -414,8 +415,9 @@ class ClassifyResult:
             hash cannot be compared with the index (every CD and GD-ROM CHD). "INDEX_UNAVAILABLE": the file
             hashed fine but the hash index could not be obtained or used
             (offline mode, download backoff or failure, an oversized or
-            corrupt index, an unreadable index file). classify(strict=True)
-            raises IndexUnavailable for the latter instead of returning it.
+            corrupt index, an unreadable index file), or "INDEX_MISSING": there
+            is no file at a custom index path. classify(strict=True)
+            raises IndexUnavailable for the last two instead of returning it.
 
     computed_sha1 is the file's own raw sha1 (hash_file()'s result), persisted
     whenever hashing succeeds, regardless of which status was reached. It is
@@ -439,8 +441,8 @@ class ClassifyResult:
         "chd_rawsha1" (a CHD header's embedded rawsha1), "md5" or "crc32".
         None when no hash matched.
     issues: Issue(code, message) tuples: "HASH_FAILED", "INDEX_UNAVAILABLE",
-        "CHD_VERSION_UNSUPPORTED" or "CHD_NOT_COMPARABLE" for "unchecked", "INDEX_MISSING" when a missing custom index file was
-        treated as empty, "CHD_RAWSHA1_MISSING" when a .chd had no usable
+        "CHD_VERSION_UNSUPPORTED" or "CHD_NOT_COMPARABLE" for "unchecked", "INDEX_MISSING" for "unchecked" when a custom index file
+        does not exist, "CHD_RAWSHA1_MISSING" when a .chd had no usable
         embedded rawsha1 and its raw file sha1 was looked up instead,
         "CLAIM_UNVERIFIED" on a CHD header rawsha1 hit, "SIZE_MISMATCH" on a
         "mismatch" from a sha1 hit whose recorded size disagrees, and "WRONG_PLATFORM" on a

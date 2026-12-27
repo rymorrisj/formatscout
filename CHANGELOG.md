@@ -33,8 +33,11 @@ First stable release. The README's Stability section says what counts as breakin
   the file's and, in `classify()`, belongs to the supplied platform.
 - `IssueCode` now has every issue code. The strings are unchanged.
 - The status `guess` is permanent. It was documented as transitional.
-- `detect()` and `verify()` add an `INDEX_MISSING` issue when a custom index file
-  does not exist, as `classify()` already did.
+- **Breaking:** when a custom index file does not exist, `classify()` and
+  `verify()` return `unchecked` with an `INDEX_MISSING` issue, and `strict=True`
+  raises `IndexUnavailable`. Before, a wrong path read as an empty index, so every
+  file was `not_in_index`. `detect()` adds the same issue.
+- The README has an Offline use section.
 - Public modules define `__all__`.
 - Releases are built, attested and published by GitHub Actions. Python 3.14 is
   tested.

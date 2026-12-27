@@ -1193,11 +1193,11 @@ class TestClassifyVerifyContract:
         with pytest.raises(_IndexUnavailableError):
             verify(path, "0" * 40, strict=True)
 
-    def test_missing_custom_index_still_degrades_to_empty(self, env: _Env, tmp_path: Path, monkeypatch):
+    def test_missing_custom_index_is_unchecked(self, env: _Env, tmp_path: Path, monkeypatch):
         from formatscout.classify import classify
 
         fx.patch_classify_index(monkeypatch, tmp_path / "never_built.json")
         path = tmp_path / "game.bin"
         path.write_bytes(fx.VERIFIED_CONTENT)
 
-        assert classify(path, "Some Title", "ps1").status == "not_in_index"
+        assert classify(path, "Some Title", "ps1").status == "unchecked"

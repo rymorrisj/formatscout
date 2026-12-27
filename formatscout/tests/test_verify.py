@@ -61,7 +61,7 @@ class TestVerifyDispatch:
         assert result.status == "not_in_index"
         assert result.computed_sha1 == computed
 
-    def test_not_in_index_when_index_file_missing_entirely(self, tmp_path: Path, monkeypatch):
+    def test_unchecked_when_index_file_missing_entirely(self, tmp_path: Path, monkeypatch):
         """verify() catches FileNotFoundError from load_index() and treats
         a missing index the same as an empty one, rather than raising.
         """
@@ -72,4 +72,4 @@ class TestVerifyDispatch:
 
         result = _verify(game_file, expected_sha1="anything")
 
-        assert result.status == "not_in_index"
+        assert result.status == "unchecked"

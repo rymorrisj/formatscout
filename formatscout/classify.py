@@ -2,7 +2,7 @@ from pathlib import Path
 
 from .hashing import hash_lookup as _hash_lookup
 from .hashing.title_match import TitleMatch, fuzzy_title_match
-from .index_errors import INDEX_UNAVAILABLE, IndexUnavailable
+from .index_errors import IndexUnavailable
 from .index_path import coerce_index_path, resolve_index_path
 from .result import ClassifyResult, HashKind, Issue, IssueCode
 from .utils.text import one_line
@@ -42,9 +42,8 @@ def classify(
     CHD_RAWSHA1_MISSING), and an index that cannot be
     obtained or used (INDEX_UNAVAILABLE: offline mode, backoff, a failed
     download, an oversized or corrupt index; computed_sha1 is still set).
-    With strict=True the last case raises IndexUnavailable instead. A
-    missing index file at a custom path (FileNotFoundError) is none of these: it is
-    treated as an empty index, with an INDEX_MISSING issue.
+    A missing index file at a custom path is the same case, with the code
+    INDEX_MISSING. With strict=True the last case raises IndexUnavailable instead.
 
     Title fallback (no hash matched): the best title match inside *platform* is
     computed on its own (fuzzy_title_match(platforms=[platform])), separately from the
@@ -74,14 +73,14 @@ def classify(
 
     try:
         resolved_index = resolve_index_path(explicit_index, override=_INDEX_PATH)
-        try:
-            index, md5_index, crc32_index = _hash_lookup.load_index(resolved_index)
-        except FileNotFoundError:
-            index, md5_index, crc32_index = {}, {}, {}
-            issues.append(Issue(IssueCode.INDEX_MISSING, "index file not found, treated as an empty index"))
+        index, md5_index, crc32_index = _hash_lookup.load_index(resolved_index)
     except IndexUnavailable as exc:
         if strict:
             raise
+        return _index_unchecked(path, computed_sha1, exc)
+    except FileNotFoundError as exc:  # no file at a custom path
+        if strict:
+            raise IndexUnavailable(str(exc)) from exc
         return _index_unchecked(path, computed_sha1, exc)
 
     # CHD containers never match on raw file bytes, chdman compresses and
@@ -231,14 +230,18 @@ def _chd_unchecked(
     )
 
 
-def _index_unchecked(path: Path, computed_sha1: str, exc: IndexUnavailable) -> ClassifyResult:
+def _index_issue_code(exc: OSError) -> IssueCode:
+    return IssueCode.INDEX_MISSING if isinstance(exc, FileNotFoundError) else IssueCode.INDEX_UNAVAILABLE
+
+
+def _index_unchecked(path: Path, computed_sha1: str, exc: OSError) -> ClassifyResult:
     """The "unchecked" result for an unusable index: the file hashed fine, so
     computed_sha1 is kept. Logged once per backoff window like detect()."""
-    reason = f"hash index unavailable: {one_line(str(exc))}"
+    reason = f"hash index unavailable: {one_line(str(exc), limit=300)}"
     _hash_lookup._report_index_failure(f"{reason} (while classifying {str(path)!r})")
     return ClassifyResult(
         status="unchecked", computed_sha1=computed_sha1, matched_title=None, similarity=None,
-        reason=reason, issues=(Issue(INDEX_UNAVAILABLE, reason),),
+        reason=reason, issues=(Issue(_index_issue_code(exc), reason),),
     )
 
 

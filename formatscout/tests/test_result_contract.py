@@ -753,7 +753,7 @@ class TestClassifyFields:
     def test_missing_custom_index_records_issue(self, tmp_path: Path):
         # conftest points classify at a nonexistent custom index path.
         result = _classify(_write(tmp_path / "g.bin", fx.UNINDEXED_CONTENT), "x", "ps1")
-        assert result.status == "not_in_index"
+        assert result.status == "unchecked"
         assert [issue.code for issue in result.issues] == ["INDEX_MISSING"]
 
     def test_unchecked_records_issue(self, tmp_path: Path):

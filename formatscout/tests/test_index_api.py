@@ -682,16 +682,19 @@ class TestUncheckedAndStrict:
         assert _classify_module.classify(_game(tmp_path), "t", "ps1", index_path=good, strict=True).status == "verified"
         assert _verify_module.verify(_game(tmp_path), _SHA1, index_path=good, strict=True).status == "matched"
 
-    def test_missing_custom_index_is_still_an_empty_index_even_when_strict(self, tmp_path: Path):
+    def test_missing_custom_index_is_unchecked_and_raises_when_strict(self, tmp_path: Path):
         missing = tmp_path / "never_built.json"
         game = _game(tmp_path)
 
-        classified = _classify_module.classify(game, "t", "ps1", index_path=missing, strict=True)
-        assert classified.status == "not_in_index"
-        assert [issue.code for issue in classified.issues] == ["INDEX_MISSING"]
-        verified = _verify_module.verify(game, _SHA1, index_path=missing, strict=True)
-        assert verified.status == "not_in_index"
-        assert [issue.code for issue in verified.issues] == ["INDEX_MISSING"]
+        classified = _classify_module.classify(game, "t", "ps1", index_path=missing)
+        verified = _verify_module.verify(game, _SHA1, index_path=missing)
+        for result in (classified, verified):
+            assert (result.status, result.computed_sha1) == ("unchecked", _SHA1)
+            assert [issue.code for issue in result.issues] == ["INDEX_MISSING"]
+        with pytest.raises(IndexUnavailable, match="never_built"):
+            _classify_module.classify(game, "t", "ps1", index_path=missing, strict=True)
+        with pytest.raises(IndexUnavailable, match="never_built"):
+            _verify_module.verify(game, _SHA1, index_path=missing, strict=True)
 
     def test_unreadable_file_keeps_its_existing_behavior(self, tmp_path: Path):
         missing_file = tmp_path / "gone.bin"
