@@ -31,6 +31,7 @@ from formatscout.hashing import hash_lookup
 from formatscout.tests import smart_media_fixtures as fx
 
 _REAL_FETCH = hash_lookup._fetch_default_index
+_REAL_PIN = hash_lookup._INDEX_SHA256
 _IndexUnavailableError = hash_lookup._IndexUnavailableError
 _IndexCorruptError = hash_lookup._IndexCorruptError
 
@@ -654,6 +655,45 @@ class TestProvenanceSidecar:
         assert env.opener.calls == 1
         assert env.index_path.with_name("hash_index.json.corrupt").exists()
 
+    @pytest.mark.parametrize("sidecar", [True, False])
+    def test_earlier_published_index_is_replaced_without_a_copy(self, env: _Env, monkeypatch, sidecar: bool):
+        old = b'{"' + b"0" * 40 + b'": {"era": "ps1"}}'
+        monkeypatch.setattr(hash_lookup, "_OLD_DOWNLOADS", {len(old): _sha256(old)})
+        env.cache_dir.mkdir(parents=True, exist_ok=True)
+        env.index_path.write_bytes(old)
+        if sidecar:
+            st = env.index_path.stat()
+            hash_lookup._write_sidecar(env.index_path, _sha256(old), st.st_size, st.st_mtime_ns)
+
+        sha1_index, _md5, _crc32 = hash_lookup.load_index(env.index_path)
+
+        assert sha1_index and env.opener.calls == 1
+        assert env.index_path.read_bytes() == _PAYLOAD
+        assert not list(env.cache_dir.glob("*.corrupt*"))
+
+    def test_earlier_published_index_stays_when_offline(self, env: _Env, monkeypatch):
+        old = b'{"' + b"0" * 40 + b'": {"era": "ps1"}}'
+        monkeypatch.setattr(hash_lookup, "_OLD_DOWNLOADS", {len(old): _sha256(old)})
+        monkeypatch.setenv("FORMATSCOUT_OFFLINE", "1")
+        env.cache_dir.mkdir(parents=True, exist_ok=True)
+        env.index_path.write_bytes(old)
+
+        with pytest.raises(_IndexUnavailableError):
+            hash_lookup.load_index(env.index_path)
+
+        assert env.opener.calls == 0 and env.sha_calls == []
+        assert env.index_path.read_bytes() == old
+
+    def test_refusal_names_both_supported_options(self, env: _Env):
+        env.cache_dir.mkdir(parents=True, exist_ok=True)
+        env.index_path.write_bytes(b'{"a": {}}')
+        with pytest.raises(hash_lookup.IndexIntegrityError) as caught:
+            hash_lookup.load_index(env.index_path)
+        assert "FORMATSCOUT_INDEX_PATH" in str(caught.value) and "index_path" in str(caught.value)
+
+    def test_pin_is_not_an_earlier_index(self):
+        assert _REAL_PIN not in hash_lookup._OLD_DOWNLOADS.values()
+
     def test_quarantine_removes_the_stale_sidecar(self, env: _Env):
         _install_managed(env)
         env.index_path.write_bytes(b"bad")
@@ -875,6 +915,12 @@ class TestCustomIndexPath:
 
         assert custom.exists()
         assert not custom.with_name("custom.json.corrupt").exists()
+
+    def test_index_with_the_old_era_key_is_rejected(self, env: _Env, tmp_path: Path):
+        custom = tmp_path / "old.json"
+        custom.write_text(json.dumps({"a" * 40: {"title": "x", "platform": "Sony", "era": "ps1"}}), encoding="utf-8")
+        with pytest.raises(hash_lookup.IndexIntegrityError, match="format from before 1.0"):
+            hash_lookup.load_index(custom)
 
     def test_non_object_index_is_rejected(self, env: _Env, tmp_path: Path):
         custom = tmp_path / "custom.json"

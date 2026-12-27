@@ -201,3 +201,13 @@ class TestBuildIndexCacheLocation:
         ])
 
         assert hash_lookup._sidecar_path(output).exists()
+
+
+def test_adding_to_an_index_in_the_old_format_is_refused(tmp_path: Path):
+    from formatscout.hashing import build_index
+
+    old = tmp_path / "hash_index.json"
+    old.write_text('{"' + "a" * 40 + '": {"platform": "Sony - PlayStation", "era": "ps1"}}', encoding="utf-8")
+
+    with pytest.raises(SystemExit):
+        build_index._load_existing(old)

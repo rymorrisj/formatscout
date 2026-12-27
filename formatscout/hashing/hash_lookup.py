@@ -39,10 +39,16 @@ _DEFAULT_INDEX_PATH: Path | None = None
 _CACHE_DIR_NAME = ".formatscout"
 _INDEX_FILE_NAME = "hash_index.json"
 
-_INDEX_DOWNLOAD_URL = "https://github.com/rymorrisj/formatscout/releases/download/full_hash_v0.1.0/hash_index.json"
-_INDEX_SHA256 = "17fa892b072b4d942ef920eef8bdee034e8e0acdf508ab484f1afefe992dfce2"
+_INDEX_DOWNLOAD_URL = "https://github.com/rymorrisj/formatscout/releases/download/full_hash_v0.2.0/hash_index.json"
+_INDEX_SHA256 = "1fa86aee1331238ed6ccada8531265c19e155b919d600f4d1502cc71f08b7cba"
 
-# Download limits. The real index is ~88MB: the download cap leaves headroom
+# Size to sha256 of earlier published indexes. The 0.1 releases cached them
+# without a sidecar, so they are recognised by content and replaced.
+_OLD_DOWNLOADS = {
+    88044434: "17fa892b072b4d942ef920eef8bdee034e8e0acdf508ab484f1afefe992dfce2",  # full_hash_v0.1.0
+}
+
+# Download limits. The real index is ~94MB: the download cap leaves headroom
 # without letting a hostile or broken server stream unbounded data to disk.
 # The load cap is larger because a user-built index (build_index.py) is not
 # tied to the release asset, but json.load() of a huge file still needs a
@@ -878,6 +884,14 @@ def _parse_index(index_path: Path, *, pin: str | None = None) -> tuple[dict, dic
         return index, md5_index, crc32_index
 
 
+def _is_old_download(path: Path, size: int) -> bool:
+    """True if *path* is an earlier published index."""
+    if size not in _OLD_DOWNLOADS:
+        return False
+    _raise_if_fetch_blocked()  # no point hashing it on every call while offline
+    return _sha256_file(path) == _OLD_DOWNLOADS[size]
+
+
 def _prepare_default_index(path: Path, fetch_opts: dict[str, Any] | None = None) -> tuple[bool, bool]:
     """Everything _load_default_index() does before parsing: download a missing
     default cache and decide whether the file there is "managed" (we downloaded
@@ -900,12 +914,16 @@ def _prepare_default_index(path: Path, fetch_opts: dict[str, Any] | None = None)
         managed = _verified_default[key]
     else:
         recorded = _read_sidecar(path)
-        if recorded is None:
-            managed = False
-            _verified_default[key] = False
-        elif _cache_provenance_ok(path, stat, recorded):
+        if recorded is not None and _cache_provenance_ok(path, stat, recorded):
             managed = True
             _verified_default[key] = True
+        elif _is_old_download(path, stat.st_size):
+            _fetch_default_index(**opts)  # replaces the file only once verified
+            fresh = managed = True
+            _mark_verified(path)
+        elif recorded is None:
+            managed = False
+            _verified_default[key] = False
         else:
             _quarantine(path)
             _fetch_default_index(**opts)
@@ -922,7 +940,8 @@ def _load_default_index(path: Path, fetch_opts: dict[str, Any] | None = None) ->
     and the pin (see _cache_provenance_ok); a mismatch quarantines it and
     refetches under the normal backoff rules. A file with no usable sidecar is
     user-supplied: it is used if it matches the pin, and otherwise raises
-    IndexIntegrityError and stays where it is.
+    IndexIntegrityError and stays where it is. An earlier published index is
+    replaced by the pinned one, with or without a sidecar.
 
     A managed file that fails the pin or does not parse is quarantined and
     refetched.
