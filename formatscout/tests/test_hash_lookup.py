@@ -48,7 +48,7 @@ class TestLookupDispatch:
 
         assert result is not None
         assert result.confidence == 1.0
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert "CHD embedded rawsha1" in result.reason
 
     def test_chd_path_with_no_embedded_sha1_returns_none(self, tmp_path: Path):
@@ -82,7 +82,7 @@ class TestLookupDispatch:
 
         assert result is not None
         assert result.confidence == 1.0
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
         assert "sha1 match" in result.reason
 
     def test_md5_hit(self, tmp_path: Path):

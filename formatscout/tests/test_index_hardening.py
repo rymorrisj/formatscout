@@ -900,7 +900,7 @@ class TestDetectWarning:
 
         result = _detect(self._nes(tmp_path))
 
-        assert result.era == "nes"
+        assert result.platform == "nes"
         assert result.confidence == 0.7
         warnings = _index_warnings(result)
         assert len(warnings) == 1
@@ -917,7 +917,7 @@ class TestDetectWarning:
         second = _detect(path)
 
         for result in (first, second):
-            assert result.era == "nes"
+            assert result.platform == "nes"
             assert len(_index_warnings(result)) == 1
         assert "download failed" in _index_warnings(first)[0]
         assert env.opener.calls == 1
@@ -931,7 +931,7 @@ class TestDetectWarning:
         monkeypatch.setattr(
             detector, "_detect_file",
             lambda path, dir_cache=None: ScanResult(
-                title=None, platform=None, era="dos", confidence=0.35,
+                title=None, platform_name=None, platform="dos", confidence=0.35,
                 reason="stub", warnings=["heuristic note"],
             ),
         )
@@ -949,7 +949,7 @@ class TestDetectWarning:
 
         result = _detect(self._nes(tmp_path))
 
-        assert result.era == "nes"
+        assert result.platform == "nes"
         assert len(_index_warnings(result)) == 1
 
     def test_no_warning_when_index_loads(self, env: _Env, tmp_path: Path, monkeypatch):
@@ -957,7 +957,7 @@ class TestDetectWarning:
 
         result = _detect(self._nes(tmp_path))
 
-        assert result.era == "nes"
+        assert result.platform == "nes"
         assert _index_warnings(result) == []
         assert result.warnings == []
 
@@ -968,7 +968,7 @@ class TestDetectWarning:
 
         result = _detect(path)
 
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
         assert result.confidence == 1.0
         assert result.warnings == []
 
@@ -980,7 +980,7 @@ class TestDetectWarning:
 
         result = _detect(self._nes(tmp_path))
 
-        assert result.era == "nes"
+        assert result.platform == "nes"
         assert result.warnings == []
 
     def test_input_file_read_error_is_not_blamed_on_the_index(self, env: _Env, tmp_path: Path, monkeypatch):
@@ -995,7 +995,7 @@ class TestDetectWarning:
 
         result = _detect(self._nes(tmp_path))
 
-        assert result.era == "nes"
+        assert result.platform == "nes"
         assert _index_warnings(result) == []
 
 

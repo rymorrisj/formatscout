@@ -5,12 +5,12 @@ from .index import IndexIntegrityError, IndexUnavailable, ensure_index
 from .result import (
     Candidate,
     ClassifyResult,
-    Era,
     HashFileResult,
     HashKind,
     Issue,
     IssueCode,
     Method,
+    Platform,
     ScanResult,
     Status,
     Tier,
@@ -20,13 +20,13 @@ from .result import (
 from .validators.chd_validator import extract_embedded_sha1
 from .verify import verify
 
-# Kept in sync manually with [project].version in pyproject.toml, no dynamic
-# version tooling.
+# Kept in sync by hand with [project].version in pyproject.toml. The dist check
+# in .github/check_dists.py fails when they differ.
 __version__ = "0.2.0"
 
 __all__ = [
     "detect", "ScanResult", "verify", "VerifyResult", "classify", "ClassifyResult",
-    "hash_file", "HashFileResult", "extract_embedded_sha1", "Era",
+    "hash_file", "HashFileResult", "extract_embedded_sha1", "Platform",
     "Status", "Method", "Tier", "Candidate", "Issue", "IssueCode", "HashKind", "tier_for_confidence",
     "ensure_index", "IndexUnavailable", "IndexIntegrityError",
 ]

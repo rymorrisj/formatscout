@@ -222,7 +222,7 @@ class TestCueLexicalRejection:
         result = detect_cue(cue_path)
 
         assert hits == []
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.reason == "no .bin file found for .cue sheet"
         # The pre-existing warning stays first; the rejection is appended.
@@ -278,7 +278,7 @@ class TestCueValidTargets:
 
         result = detect_cue(_write_cue(tmp_path, "disc/track 01.bin"))
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.warnings == []
 
     def test_missing_target_is_silent(self, tmp_path: Path):
@@ -344,7 +344,7 @@ class TestSymlinks:
 
         result = detect_cue(cue_path)
 
-        assert result.era is None
+        assert result.platform is None
         _assert_one_rejection(result.warnings, "escapes base directory")
         assert not any("secret.bin" in p for p in opened)
 
@@ -381,7 +381,7 @@ class TestFifo:
         result = detect_cue(cue_path)
 
         assert not any("pipe.bin" in p for p in opened)
-        assert result.era is None
+        assert result.platform is None
         _assert_one_rejection(result.warnings, "not a regular file")
 
 
@@ -416,7 +416,7 @@ class TestSiblingFallback:
         result = detect_cue(cue_path)
 
         assert not any("game.bin" in p for p in opened)
-        assert result.era is None
+        assert result.platform is None
         assert result.reason == "no .bin file found for .cue sheet"
         _assert_one_rejection(result.warnings, "not a regular file")
 
@@ -438,7 +438,7 @@ class TestSiblingFallback:
         result = detect_cue(cue_path)
 
         assert not any("secret.bin" in p for p in opened)
-        assert result.era is None
+        assert result.platform is None
         _assert_one_rejection(result.warnings, "escapes base directory")
 
     def test_regular_sibling_still_used(self, tmp_path: Path):
@@ -447,7 +447,7 @@ class TestSiblingFallback:
 
         result = detect_cue(_write_sibling_cue(tmp_path, False))
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.warnings == []
 
 
@@ -488,7 +488,7 @@ class TestAutorunContainment:
         result = self._detect(tmp_path)
 
         assert hits == []
-        assert result.era is None
+        assert result.platform is None
         _assert_one_rejection(result.warnings, reason)
 
     def test_rejection_warning_survives_heuristic_fallthrough(self, tmp_path: Path):
@@ -497,7 +497,7 @@ class TestAutorunContainment:
 
         result = self._detect(tmp_path)
 
-        assert result.era == "ps3"
+        assert result.platform == "ps3"
         _assert_one_rejection(result.warnings, "UNC path")
 
     def test_valid_subdirectory_exe_still_detected(self, tmp_path: Path):
@@ -508,7 +508,7 @@ class TestAutorunContainment:
 
         result = self._detect(tmp_path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
         assert result.warnings == []
 
     def test_symlink_escape_is_rejected(self, tmp_path: Path, monkeypatch):
@@ -524,7 +524,7 @@ class TestAutorunContainment:
 
         result = self._detect(disc)
 
-        assert result.era is None
+        assert result.platform is None
         _assert_one_rejection(result.warnings, "escapes base directory")
         assert not any("EVIL.EXE" in p for p in opened)
 
@@ -612,7 +612,7 @@ class TestAutorunRootRelative:
 
         result = detect_directory(tmp_path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
         assert result.warnings == []
 
     def test_root_subdirectory_exe_detected_through_directory_detect(self, tmp_path: Path):
@@ -624,7 +624,7 @@ class TestAutorunRootRelative:
 
         result = detect_directory(tmp_path)
 
-        assert result.era == "win98"
+        assert result.platform == "win98"
         assert result.warnings == []
 
     def test_missing_root_relative_target_is_silent(self, tmp_path: Path):
@@ -649,7 +649,7 @@ class TestAutorunRootRelative:
 
         result = detect_directory(disc)
 
-        assert result.era is None
+        assert result.platform is None
         _assert_one_rejection(result.warnings, "escapes base directory")
         assert not any("EVIL.EXE" in p for p in opened)
 

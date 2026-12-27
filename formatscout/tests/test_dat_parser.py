@@ -104,7 +104,7 @@ class TestParseDat:
         assert records[0]["sha1"] == "3" * 40
         assert any("no hash fields" in r.getMessage() for r in caplog.records)
 
-    def test_no_header_element_platform_and_era_are_none(self, tmp_path: Path):
+    def test_no_header_element_platform_and_platform_are_none(self, tmp_path: Path):
         path = fx.write_dat_xml(
             tmp_path / "game.dat",
             header_name=None,
@@ -116,7 +116,7 @@ class TestParseDat:
         assert records[0]["era"] is None
 
     @pytest.mark.parametrize(
-        "header_name,expected_era",
+        "header_name,expected_platform",
         [
             ("Sony - PlayStation 3", "ps3"),
             ("Sony - PlayStation 2", "ps2"),
@@ -130,13 +130,13 @@ class TestParseDat:
             ("IBM PC compatible", None),
         ],
     )
-    def test_era_marker_resolution_and_precedence(self, tmp_path: Path, header_name: str, expected_era: str | None):
-        """Pins the deliberate most-specific-first ordering in _ERA_MARKERS:
+    def test_platform_marker_resolution_and_precedence(self, tmp_path: Path, header_name: str, expected_platform: str | None):
+        """Pins the deliberate most-specific-first ordering in _PLATFORM_MARKERS:
         "PlayStation 3"/"PlayStation 2" must resolve before the bare
         "PlayStation" substring match, "Xbox 360" before bare "Xbox", and
         "Super Nintendo..." before the "Nintendo Entertainment System"
         substring it contains. "IBM PC compatible" is deliberately unmapped
-        (see dat_parser.py's own comment) and must resolve to era=None, not
+        (see dat_parser.py's own comment) and must resolve to platform=None, not
         a wrong-but-confident guess.
         """
         path = fx.write_dat_xml(
@@ -145,7 +145,7 @@ class TestParseDat:
             games=[{"name": "Some Game", "roms": [{"sha1": "5" * 40}]}],
         )
         records = self._call(path)
-        assert records[0]["era"] == expected_era
+        assert records[0]["era"] == expected_platform
 
     def test_malformed_xml_raises_valueerror_with_path_in_message(self, tmp_path: Path):
         path = tmp_path / "broken.dat"

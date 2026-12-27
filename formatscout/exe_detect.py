@@ -12,14 +12,14 @@ def _classify_pe_header(header: bytes) -> tuple[str | None, float, str, int | No
     AUTORUN.INF-pointed executable, respectively) and only differ in how they
     word the resulting reason string.
 
-    Returns (era, confidence, branch, major_os). era is None (confidence 0.0)
+    Returns (platform, confidence, branch, major_os). platform is None (confidence 0.0)
     when nothing can be said: not MZ at all, a PE offset with no room left
     for the fields this needs, or a Subsystem/MajorOperatingSystemVersion
     combination this package does not classify. branch names which check
-    produced the result ("too_short_mz", "no_pe_signature", "era_match", or
+    produced the result ("too_short_mz", "no_pe_signature", "platform_match", or
     "" for the no-match cases), letting each caller build its own reason
     text without re-deriving the classification logic. major_os is set only
-    for "era_match".
+    for "platform_match".
     """
     if len(header) < 2 or header[:2] != b"MZ":
         return None, 0.0, "", None
@@ -39,9 +39,9 @@ def _classify_pe_header(header: bytes) -> tuple[str | None, float, str, int | No
     if subsystem not in (2, 3):
         return None, 0.0, "", None
     if major_os >= 5:
-        return "winxp", 0.75, "era_match", major_os
+        return "winxp", 0.75, "platform_match", major_os
     if major_os == 4:
-        return "win98", 0.75, "era_match", major_os
+        return "win98", 0.75, "platform_match", major_os
     return None, 0.0, "", None
 
 
@@ -56,31 +56,31 @@ def detect_exe(exe_path: Path) -> ScanResult:
         with exe_path.open("rb") as fh:
             header = fh.read(4096)
 
-        era, confidence, branch, major_os = _classify_pe_header(header)
+        platform, confidence, branch, major_os = _classify_pe_header(header)
 
         if branch == "too_short_mz":
             return ScanResult(
-                title=None, platform=None, era=era, confidence=confidence,
+                title=None, platform_name=None, platform=platform, confidence=confidence,
                 reason="MZ header present, too short for a PE offset, DOS executable",
                 method=Method.PE_HEADER, authoritative=False, evidence=("mz_too_short_for_pe",),
             )
         if branch == "no_pe_signature":
             return ScanResult(
-                title=None, platform=None, era=era, confidence=confidence,
+                title=None, platform_name=None, platform=platform, confidence=confidence,
                 reason="MZ header present, no PE signature, DOS executable",
                 method=Method.PE_HEADER, authoritative=False, evidence=("mz_no_pe_signature",),
             )
-        if branch == "era_match":
-            label = "Windows XP era executable" if era == "winxp" else "Windows 9x era executable"
+        if branch == "platform_match":
+            label = "Windows XP era executable" if platform == "winxp" else "Windows 9x era executable"
             return ScanResult(
-                title=None, platform=None, era=era, confidence=confidence,
+                title=None, platform_name=None, platform=platform, confidence=confidence,
                 reason=f"PE MajorOSVersion={major_os}, {label}",
                 method=Method.PE_HEADER, authoritative=False, evidence=("pe_major_os_version",),
             )
         return null_scan_result()
     except Exception as exc:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason=f"detection error reading PE header: {exc}",
             status=Status.ERROR, method=Method.NONE,
         )

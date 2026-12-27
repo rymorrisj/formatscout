@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 # "PlayStation Portable/Vita", "Xbox One/Series") with no more-specific
 # marker ahead of it in this list will silently fall into ps1/xbox, the
 # same way PS3 and Xbox 360 did before this fix. None of those platforms
-# are in this package's era vocabulary yet. Do not add a marker for one
-# without deciding on its era value first.
+# are in this package's platform vocabulary yet. Do not add a marker for one
+# without deciding on its platform value first.
 #
 # Confirmed against real Redump DAT header text in hash_index.json:
 # "Sony - PlayStation", "Sony - PlayStation 2", "Sony - PlayStation 3",
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 #
 # The NES/SNES/N64 entries follow No-Intro's "<Manufacturer> - <full
 # system name>" convention but are unverified against a real No-Intro DAT.
-_ERA_MARKERS: list[tuple[str, str]] = [
+_PLATFORM_MARKERS: list[tuple[str, str]] = [
     ("playstation 3", "ps3"),
     ("playstation 2", "ps2"),
     ("playstation", "ps1"),
@@ -44,22 +44,22 @@ _ERA_MARKERS: list[tuple[str, str]] = [
 
 # Deliberately no "ibm pc compatible" entry.
 # - Redump's single PC disc category covers DOS and Windows 95/98/XP
-#   together. The header name alone cannot separate those eras.
+#   together. The header name alone cannot separate those platforms.
 # - Any blanket mapping, "dos" included, would let a confidence=1.0 hash
 #   match silently mislabel a Windows-era title.
-# - Falling through to era=None is the safe default until a per-title
+# - Falling through to platform=None is the safe default until a per-title
 #   strategy exists (inspecting individual game entries, not the shared
 #   header name).
 # Do not reintroduce a blanket mapping for this platform.
 
 
-def _resolve_era_from_platform(platform: str | None) -> str | None:
-    if not platform:
+def _resolve_platform(platform_name: str | None) -> str | None:
+    if not platform_name:
         return None
-    lowered = platform.lower()
-    for marker, era in _ERA_MARKERS:
+    lowered = platform_name.lower()
+    for marker, platform in _PLATFORM_MARKERS:
         if marker in lowered:
-            return era
+            return platform
     return None
 
 
@@ -115,12 +115,12 @@ def parse_dat(path: Path) -> list[dict]:
         raise ValueError(f"Failed to parse DAT file {path}: {exc}") from exc
 
     # Platform hint lives in <header><name> on TOSEC and some Redump DATs only.
-    platform: str | None = None
+    platform_name: str | None = None
     header = root.find("header")
     if header is not None:
         name_el = header.find("name")
         if name_el is not None and name_el.text:
-            platform = name_el.text.strip()
+            platform_name = name_el.text.strip()
 
     for game in root.iter("game"):
         game_name = game.get("name")
@@ -146,8 +146,8 @@ def parse_dat(path: Path) -> list[dict]:
 
             record: dict = {
                 "title": game_name,
-                "platform": platform,
-                "era": _resolve_era_from_platform(platform),
+                "platform": platform_name,
+                "era": _resolve_platform(platform_name),
                 "source": source,
             }
             size = rom.get("size") or ""

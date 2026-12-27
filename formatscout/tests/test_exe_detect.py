@@ -1,8 +1,8 @@
 """Tests for formatscout.exe_detect.
 
 Two behaviors are pinned deliberately: a Subsystem gate must be applied before
-the era branches run (a PE whose Subsystem is outside GUI/CUI is rejected
-outright rather than era-guessed), and every DOS-fallback branch must report
+the platform branches run (a PE whose Subsystem is outside GUI/CUI is rejected
+outright rather than platform-guessed), and every DOS-fallback branch must report
 the same 0.65 confidence regardless of which condition (too-short header vs.
 no PE signature) produced it.
 """
@@ -25,7 +25,7 @@ class TestNotAnExecutable:
         result = _detect_exe(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
 
 
 class TestDosFallbackUniformConfidence:
@@ -36,7 +36,7 @@ class TestDosFallbackUniformConfidence:
 
         result = _detect_exe(path)
 
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert result.confidence == 0.65
         assert "too short for a PE offset" in result.reason
 
@@ -49,7 +49,7 @@ class TestDosFallbackUniformConfidence:
 
         result = _detect_exe(path)
 
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert result.confidence == 0.65
         assert "no PE signature" in result.reason
 
@@ -75,7 +75,7 @@ class TestGarbagePeOffset:
         result = _detect_exe(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
         assert result.reason == ""
 
 
@@ -83,7 +83,7 @@ class TestSubsystemGate:
     def test_subsystem_not_in_gui_or_cui_returns_zero_confidence(self, tmp_path: Path):
         """Subsystem gate: a PE with a valid signature and a plausible OS
         version but a Subsystem outside (2, 3), i.e. not GUI or CUI, must be
-        rejected outright, not fall through to an era guess.
+        rejected outright, not fall through to a platform guess.
         """
         path = tmp_path / "native_driver.exe"
         path.write_bytes(fx.build_pe_header(major_os_version=5, subsystem=1))  # 1 = IMAGE_SUBSYSTEM_NATIVE
@@ -91,7 +91,7 @@ class TestSubsystemGate:
         result = _detect_exe(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
 
     def test_subsystem_gui_2_is_accepted(self, tmp_path: Path):
         path = tmp_path / "gui.exe"
@@ -99,7 +99,7 @@ class TestSubsystemGate:
 
         result = _detect_exe(path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
 
     def test_subsystem_cui_3_is_accepted(self, tmp_path: Path):
         path = tmp_path / "cui.exe"
@@ -107,7 +107,7 @@ class TestSubsystemGate:
 
         result = _detect_exe(path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
 
 
 class TestEraByMajorOsVersion:
@@ -117,7 +117,7 @@ class TestEraByMajorOsVersion:
 
         result = _detect_exe(path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
         assert result.confidence == 0.75
 
     def test_major_os_version_6_is_also_winxp(self, tmp_path: Path):
@@ -126,7 +126,7 @@ class TestEraByMajorOsVersion:
 
         result = _detect_exe(path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
 
     def test_major_os_version_4_is_win98(self, tmp_path: Path):
         path = tmp_path / "win98.exe"
@@ -134,12 +134,12 @@ class TestEraByMajorOsVersion:
 
         result = _detect_exe(path)
 
-        assert result.era == "win98"
+        assert result.platform == "win98"
         assert result.confidence == 0.75
 
     def test_major_os_version_below_4_returns_zero_confidence(self, tmp_path: Path):
-        """major_os < 4 with a valid Subsystem falls past both era branches
-        with no further fallback, and must not default to any era.
+        """major_os < 4 with a valid Subsystem falls past both platform branches
+        with no further fallback, and must not default to any platform.
         """
         path = tmp_path / "ancient.exe"
         path.write_bytes(fx.build_pe_header(major_os_version=3, subsystem=2))
@@ -147,7 +147,7 @@ class TestEraByMajorOsVersion:
         result = _detect_exe(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
 
 
 class TestReadError:

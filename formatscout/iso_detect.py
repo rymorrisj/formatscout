@@ -55,16 +55,16 @@ def _display_label(text: str) -> str:
 
 
 def detect_iso(path: Path) -> ScanResult:
-    era, reason = detect_from_magic(path, "iso")
-    if era is not None:
+    platform, reason = detect_from_magic(path, "iso")
+    if platform is not None:
         method, authoritative = magic_tags(reason)
         return ScanResult(
-            title=None, platform=None, era=era, confidence=0.9, reason=reason,
+            title=None, platform_name=None, platform=platform, confidence=0.9, reason=reason,
             method=method, authoritative=authoritative,
         )
 
     pvd = detect_from_pvd(path)
-    if pvd.era is not None:
+    if pvd.platform is not None:
         return pvd
 
     xbox = _detect_xbox(path)
@@ -85,14 +85,14 @@ def detect_iso(path: Path) -> ScanResult:
     return _iso_size_fallback(path, iso9660_confirmed=has_iso9660_magic(path))
 
 
-_XBOX_CANDIDATE_ERAS = ("xbox", "xbox360")
+_XBOX_CANDIDATE_PLATFORMS = ("xbox", "xbox360")
 # Root entries that name the platform on an XDVDFS volume. UNVERIFIED that
 # every real disc carries exactly one of them in the root directory.
 _XDVDFS_DEFAULT_EXECUTABLES = (("DEFAULT.XBE", "xbox", "Original Xbox"), ("DEFAULT.XEX", "xbox360", "Xbox 360"))
 
 
 def _xbox_candidates(evidence: tuple[str, ...]) -> tuple[Candidate, ...]:
-    return tuple(Candidate(era, tier_for_confidence(0.5), evidence) for era in _XBOX_CANDIDATE_ERAS)
+    return tuple(Candidate(platform, tier_for_confidence(0.5), evidence) for platform in _XBOX_CANDIDATE_PLATFORMS)
 
 
 def _detect_xbox(path: Path) -> ScanResult | None:
@@ -124,7 +124,7 @@ def _detect_xbox(path: Path) -> ScanResult | None:
             f"(offset {probe.partition_offset:#x}), a layout this package does not parse"
         )
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.5,
+            title=None, platform_name=None, platform=None, confidence=0.5,
             reason=f"{message}; Original Xbox and Xbox 360 cannot be told apart",
             warnings=["full Xbox/Xbox 360 disc image layout, select Xbox or Xbox 360 manually"],
             requires_extraction=probe.descriptor_valid,
@@ -136,7 +136,7 @@ def _detect_xbox(path: Path) -> ScanResult | None:
     if not probe.descriptor_valid:
         evidence = ("xdvdfs_magic", "xdvdfs_descriptor_invalid")
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.3,
+            title=None, platform_name=None, platform=None, confidence=0.3,
             reason="XDVDFS magic found at 0x10000 but the volume descriptor's root directory fields are unusable",
             warnings=["XDVDFS magic without a readable root directory, select Xbox or Xbox 360 manually"],
             status=Status.AMBIGUOUS, method=Method.MAGIC,
@@ -145,9 +145,9 @@ def _detect_xbox(path: Path) -> ScanResult | None:
 
     found = [entry for entry in _XDVDFS_DEFAULT_EXECUTABLES if entry[0] in probe.root_names]
     if len(found) == 1:
-        name, era, label = found[0]
+        name, platform, label = found[0]
         return ScanResult(
-            title=None, platform=None, era=era, confidence=0.9,
+            title=None, platform_name=None, platform=platform, confidence=0.9,
             reason=f"XDVDFS volume at 0x10000 with {name} in its root directory, {label} disc image",
             # Not authoritative: a root file name only, its contents are not checked.
             method=Method.MAGIC, authoritative=False, container="xdvdfs",
@@ -158,7 +158,7 @@ def _detect_xbox(path: Path) -> ScanResult | None:
     if probe.walk_truncated:
         evidence += ("xdvdfs_root_walk_truncated",)
     return ScanResult(
-        title=None, platform=None, era=None, confidence=0.5,
+        title=None, platform_name=None, platform=None, confidence=0.5,
         reason=(
             "XDVDFS volume at 0x10000, but its root directory holds "
             + ("both DEFAULT.XBE and DEFAULT.XEX" if found else "neither DEFAULT.XBE nor DEFAULT.XEX")
@@ -204,20 +204,20 @@ def _detect_cue(
                 pointer_warnings.append(message)
     if bin_path is None:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason="no .bin file found for .cue sheet",
             warnings=[f"could not locate the .bin file referenced by {path.name}"],
             status=Status.NO_SIGNAL, method=Method.NONE,
         )
-    era, reason = detect_from_magic(bin_path, "bin")
-    if era is not None:
+    platform, reason = detect_from_magic(bin_path, "bin")
+    if platform is not None:
         method, authoritative = magic_tags(reason)
         return ScanResult(
-            title=None, platform=None, era=era, confidence=0.9, reason=reason,
+            title=None, platform_name=None, platform=platform, confidence=0.9, reason=reason,
             method=method, authoritative=authoritative,
         )
     pvd = detect_from_pvd(bin_path)
-    if pvd.era is not None:
+    if pvd.platform is not None:
         return pvd
     return bin_validator.resolve_bin_cue(bin_path, dir_cache)
 
@@ -236,21 +236,21 @@ def _detect_cue(
 #     header.
 #
 # Contract:
-#   CHT2 / CHTR / CHCD tag -> era None, container_only, container "chd_cd",
+#   CHT2 / CHTR / CHCD tag -> platform None, container_only, container "chd_cd",
 #                             candidates ps1, ps2
-#   DVD tag                -> era None, container_only, container "chd_dvd",
+#   DVD tag                -> platform None, container_only, container "chd_dvd",
 #                             candidates ps2, xbox, xbox360
-#   CHGD / CHGT tag        -> era dreamcast, guess (not authoritative: Sega
+#   CHGD / CHGT tag        -> platform dreamcast, guess (not authoritative: Sega
 #                             NAOMI GD-ROMs share the tag), container "chd_gd"
-#   non-v5 header          -> era None, the validator's issue passed through
-# No era is ever derived from the CHD logical size.
+#   non-v5 header          -> platform None, the validator's issue passed through
+# No platform is ever derived from the CHD logical size.
 
 _CHD_TAG_EVIDENCE: dict[str, frozenset[str]] = {
     "chd_gd": frozenset({"chd_meta_chgd", "chd_meta_chgt"}),
     "chd_dvd": frozenset({"chd_meta_dvd"}),
     "chd_cd": frozenset({"chd_meta_chtr", "chd_meta_cht2", "chd_meta_chcd"}),
 }
-_CHD_CANDIDATE_ERAS: dict[str, tuple[str, ...]] = {
+_CHD_CANDIDATE_PLATFORMS: dict[str, tuple[str, ...]] = {
     "chd_cd": ("ps1", "ps2"),
     "chd_dvd": ("ps2", "xbox", "xbox360"),
 }
@@ -275,15 +275,15 @@ def _chd_media_container(result: ScanResult) -> str | None:
 
 def _reconcile_chd_result(result: ScanResult) -> ScanResult:
     """Apply the CHD contract above to a validator result. Results that
-    already follow it, and era-less results it does not cover (no CHD magic,
-    read errors, no recognised tag), are returned unchanged. A result with an
-    era but no recognised tag loses the era (container_only)."""
+    already follow it, and platform-less results it does not cover (no CHD magic,
+    read errors, no recognised tag), are returned unchanged. A result with a
+    platform but no recognised tag loses the platform (container_only)."""
     version_unsupported = any(issue.code == IssueCode.CHD_VERSION_UNSUPPORTED for issue in result.issues)
     if version_unsupported:
-        if result.era is None:
+        if result.platform is None:
             return result
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0, reason=result.reason,
+            title=None, platform_name=None, platform=None, confidence=0.0, reason=result.reason,
             warnings=list(result.warnings), status=Status.UNSUPPORTED, method=Method.STRUCTURAL,
             container=result.container, evidence=result.evidence, issues=result.issues,
         )
@@ -292,11 +292,11 @@ def _reconcile_chd_result(result: ScanResult) -> ScanResult:
     evidence = result.evidence
 
     if container == "chd_gd":
-        was_dreamcast = result.era == "dreamcast"
+        was_dreamcast = result.platform == "dreamcast"
         if was_dreamcast and result.status is Status.GUESS and result.container == container:
             return result
         return ScanResult(
-            title=None, platform=None, era="dreamcast",
+            title=None, platform_name=None, platform="dreamcast",
             confidence=result.confidence if was_dreamcast else 0.85,
             reason=result.reason if was_dreamcast else "CHD metadata GD-ROM track tag (CHGD/CHGT) indicates Dreamcast",
             warnings=list(result.warnings),
@@ -305,29 +305,29 @@ def _reconcile_chd_result(result: ScanResult) -> ScanResult:
             evidence=evidence, issues=result.issues,
         )
 
-    if container in _CHD_CANDIDATE_ERAS:
+    if container in _CHD_CANDIDATE_PLATFORMS:
         if (
-            result.era is None and result.status is Status.CONTAINER_ONLY
+            result.platform is None and result.status is Status.CONTAINER_ONLY
             and result.container == container and result.candidates
         ):
             return result
-        eras = _CHD_CANDIDATE_ERAS[container]
+        platforms = _CHD_CANDIDATE_PLATFORMS[container]
         media = "CD" if container == "chd_cd" else "DVD"
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.3,
+            title=None, platform_name=None, platform=None, confidence=0.3,
             reason=f"CHD metadata {media} track tag confirms a {media} image but names no platform",
-            warnings=list(result.warnings) or [f"CHD {media} image, could be {', '.join(eras)}, select the era manually"],
+            warnings=list(result.warnings) or [f"CHD {media} image, could be {', '.join(platforms)}, select the platform manually"],
             status=Status.CONTAINER_ONLY, method=Method.STRUCTURAL, container=container,
             evidence=evidence, issues=result.issues,
-            candidates=tuple(Candidate(era, tier_for_confidence(0.3), evidence) for era in eras),
+            candidates=tuple(Candidate(platform, tier_for_confidence(0.3), evidence) for platform in platforms),
         )
 
-    if result.era is not None:
-        # No recognised tag, so nothing here may name an era: whatever the
+    if result.platform is not None:
+        # No recognised tag, so nothing here may name a platform: whatever the
         # validator (or a replacement for it) based one on, such as the
         # logical size, is dropped.
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason="CHD container detected but no recognised platform metadata tag found",
             warnings=list(result.warnings), status=Status.CONTAINER_ONLY, method=Method.STRUCTURAL,
             container=result.container or "chd", evidence=result.evidence, issues=result.issues,
@@ -348,8 +348,8 @@ def detect_from_pvd(iso_path: Path) -> ScanResult:
     3. Windows/DOS volume-label keywords.
     4. PlayStation hints with no readable BOOT/BOOT2 key (a serial-shaped
        volume label, a Sony publisher on a CD-ROM system id, or a SYSTEM.CNF
-       without a key): era None, status ambiguous, candidates ps1 and ps2.
-       Size only orders the candidates, it never names an era.
+       without a key): platform None, status ambiguous, candidates ps1 and ps2.
+       Size only orders the candidates, it never names a platform.
     5. DOS publisher/preparer keywords, after the PlayStation checks so a
        PlayStation disc whose publisher field names, say, Activision is not
        called dos.
@@ -385,29 +385,29 @@ def detect_from_pvd(iso_path: Path) -> ScanResult:
         root_names = [rec.name for rec in root_records]
 
         cnf_record = next((rec for rec in root_records if rec.name == "SYSTEM.CNF"), None)
-        cnf_era = _read_system_cnf_era(iso_path, cnf_record) if cnf_record is not None else "unknown"
-        if cnf_era in ("ps1", "ps2"):
-            boot_key = "BOOT2" if cnf_era == "ps2" else "BOOT"
+        cnf_platform = _read_system_cnf_platform(iso_path, cnf_record) if cnf_record is not None else "unknown"
+        if cnf_platform in ("ps1", "ps2"):
+            boot_key = "BOOT2" if cnf_platform == "ps2" else "BOOT"
             return ScanResult(
-                title=None, platform=None, era=cnf_era, confidence=0.9,
-                reason=f"ISO 9660 root SYSTEM.CNF {boot_key} key indicates {cnf_era.upper()}",
+                title=None, platform_name=None, platform=cnf_platform, confidence=0.9,
+                reason=f"ISO 9660 root SYSTEM.CNF {boot_key} key indicates {cnf_platform.upper()}",
                 method=Method.SYSTEM_CNF, authoritative=True, container="iso9660",
                 evidence=("pvd_root_system_cnf",),
             )
 
         if "PS3_DISC.SFB" in root_names:
             return ScanResult(
-                title=None, platform=None, era="ps3", confidence=0.9,
+                title=None, platform_name=None, platform="ps3", confidence=0.9,
                 reason="ISO 9660 root directory contains PS3_DISC.SFB, PS3 disc image",
                 # Not authoritative: a file name only, PS3_DISC.SFB's contents are not checked.
                 method=Method.STRUCTURAL, authoritative=False, evidence=("pvd_root_ps3_disc_sfb",),
             )
 
         xbe_result = _xbe_result_from_names(root_names)
-        if xbe_result.era is not None:
+        if xbe_result.platform is not None:
             return xbe_result
 
-        for kw, era in (
+        for kw, platform in (
             (("WINDOWS XP", "WINXP", "WXPEVOL", "XP_"), "winxp"),
             (("WIN98", "WINDOWS 98", "W98", "MEMPHIS"), "win98"),
             (("WIN95", "WINDOWS 95", "CHICAGO"), "win95"),
@@ -415,7 +415,7 @@ def detect_from_pvd(iso_path: Path) -> ScanResult:
         ):
             if any(k in vol_id for k in kw):
                 return ScanResult(
-                    title=None, platform=None, era=era, confidence=0.75,
+                    title=None, platform_name=None, platform=platform, confidence=0.75,
                     reason=f"ISO volume label contains '{_display_label(vol_id)}'",
                     method=Method.STRUCTURAL, authoritative=False, evidence=("pvd_volume_label_keyword",),
                 )
@@ -434,7 +434,7 @@ def detect_from_pvd(iso_path: Path) -> ScanResult:
             if any(p in meta for p in _DOS_PUBLISHERS):
                 matched = next(p for p in _DOS_PUBLISHERS if p in meta)
                 return ScanResult(
-                    title=None, platform=None, era="dos", confidence=0.7,
+                    title=None, platform_name=None, platform="dos", confidence=0.7,
                     reason=f"ISO {label} '{_display_label(meta)}' matches known DOS publisher '{matched}'",
                     method=Method.STRUCTURAL, authoritative=False, evidence=(f"pvd_{label}_dos_publisher",),
                 )
@@ -443,7 +443,7 @@ def detect_from_pvd(iso_path: Path) -> ScanResult:
 
     except Exception as exc:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             # Class name only: the message can quote a path or other
             # caller-controlled text.
             reason=f"ISO PVD read error: {type(exc).__name__}",
@@ -471,7 +471,7 @@ def _read_root_dir(iso_path: Path, pvd: bytes) -> bytes:
         return b""
 
 
-def _read_system_cnf_era(iso_path: Path, record: DirRecord) -> str:
+def _read_system_cnf_platform(iso_path: Path, record: DirRecord) -> str:
     """Classify the root SYSTEM.CNF extent of a plain (2048-byte sector)
     ISO 9660 image: "ps2", "ps1" or "unknown".
 
@@ -492,11 +492,11 @@ def _read_system_cnf_era(iso_path: Path, record: DirRecord) -> str:
 
 
 def _ps_ambiguous_result(iso_path: Path, vol_id: str, publisher: str, evidence: tuple[str, ...]) -> ScanResult:
-    """A PlayStation-shaped PVD with no readable BOOT/BOOT2 key: era None,
+    """A PlayStation-shaped PVD with no readable BOOT/BOOT2 key: platform None,
     candidates ps1 and ps2.
 
     The file size only orders the candidates (a file past the 4.7 GB DVD-5
-    boundary puts ps2 first, at a higher tier); it never names an era and
+    boundary puts ps2 first, at a higher tier); it never names a platform and
     never changes the method, which is Method.STRUCTURAL at every size (the
     PVD fields are what narrowed the answer), so an md5 hit is reconciled
     with this result the same way whatever the file size. A stat failure
@@ -515,7 +515,7 @@ def _ps_ambiguous_result(iso_path: Path, vol_id: str, publisher: str, evidence: 
     else:
         candidates = tuple(Candidate(ps, tier_for_confidence(0.4), evidence) for ps in ("ps1", "ps2"))
     return ScanResult(
-        title=None, platform=None, era=None, confidence=0.4,
+        title=None, platform_name=None, platform=None, confidence=0.4,
         reason=(
             f"ISO volume label '{_display_label(vol_id)}', publisher '{_display_label(publisher)}' "
             "suggest PlayStation, but no SYSTEM.CNF BOOT/BOOT2 key could be read to tell PS1 from PS2"
@@ -541,7 +541,7 @@ def _xbe_result_from_names(names: list[str]) -> ScanResult:
     for name in names:
         if name.endswith(".XBE"):
             return ScanResult(
-                title=None, platform=None, era="xbox", confidence=0.8,
+                title=None, platform_name=None, platform="xbox", confidence=0.8,
                 reason="ISO filesystem contains .xbe, Original Xbox executable",
                 method=Method.STRUCTURAL, authoritative=False, evidence=("pvd_root_xbe",),
             )
@@ -553,7 +553,7 @@ def _iso_size_fallback(path: Path, *, iso9660_confirmed: bool = False) -> ScanRe
     from file size alone.
 
     iso9660_confirmed means xbox_image.has_iso9660_magic() found the ISO 9660
-    magic and detect_iso() found no XDVDFS layout. era stays None either way
+    magic and detect_iso() found no XDVDFS layout. platform stays None either way
     and at every size (the size only lists candidates), because a
     filesystem signature identifies the container, not the platform, and
     guessing one here would be a fabrication. What it does change is that the
@@ -571,7 +571,7 @@ def _iso_size_fallback(path: Path, *, iso9660_confirmed: bool = False) -> ScanRe
         size = path.stat().st_size
     except OSError:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0, reason="no signal found",
+            title=None, platform_name=None, platform=None, confidence=0.0, reason="no signal found",
             status=Status.NO_SIGNAL, method=Method.NONE,
         )
     # A confirmed ISO 9660 image with no platform signal is container_only;
@@ -581,35 +581,35 @@ def _iso_size_fallback(path: Path, *, iso9660_confirmed: bool = False) -> ScanRe
     else:
         status, method, container, evidence = Status.NO_SIGNAL, Method.NONE, None, ()
     if size > DVD_SIZE_THRESHOLD_BYTES:
-        # The size names two candidates and no era, confirmed ISO 9660 or
+        # The size names two candidates and no platform, confirmed ISO 9660 or
         # not: an ISO 9660 image over 4 GiB is not an Xbox rip by size alone
         # (ordinary PC DVDs are this size too).
         size_evidence = evidence + ("size_over_dvd_threshold",)
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.2,
+            title=None, platform_name=None, platform=None, confidence=0.2,
             reason=f"ISO exceeds 4 GB, {signal}",
-            warnings=["could be PS2 or Xbox OG, please select era manually"],
+            warnings=["could be PS2 or Xbox OG, please select the platform manually"],
             status=Status.AMBIGUOUS, method=Method.SIZE_HEURISTIC, container=container, evidence=size_evidence,
             candidates=tuple(
-                Candidate(era, tier_for_confidence(0.2), size_evidence) for era in ("ps2", "xbox")
+                Candidate(platform, tier_for_confidence(0.2), size_evidence) for platform in ("ps2", "xbox")
             ),
         )
     if size < CD_SIZE_THRESHOLD_BYTES:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.2,
+            title=None, platform_name=None, platform=None, confidence=0.2,
             reason=f"ISO under 800 MB, {signal}",
-            warnings=["era ambiguous, please select era manually"],
+            warnings=["platform ambiguous, please select the platform manually"],
             status=status, method=method, container=container, evidence=evidence,
         )
     if iso9660_confirmed:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.2,
+            title=None, platform_name=None, platform=None, confidence=0.2,
             reason="ISO 9660 magic confirmed but no platform signal, size is inconclusive",
-            warnings=["valid ISO 9660 disc image with no platform signal, please select era manually"],
+            warnings=["valid ISO 9660 disc image with no platform signal, please select the platform manually"],
             status=status, method=method, container=container, evidence=evidence,
         )
     return ScanResult(
-        title=None, platform=None, era=None, confidence=0.0, reason="no signal found",
+        title=None, platform_name=None, platform=None, confidence=0.0, reason="no signal found",
         status=Status.NO_SIGNAL, method=Method.NONE,
     )
 

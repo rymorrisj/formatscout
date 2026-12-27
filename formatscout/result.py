@@ -3,14 +3,14 @@ from dataclasses import KW_ONLY, dataclass, field
 from enum import StrEnum
 from typing import Literal, NamedTuple
 
-# The full era vocabulary any detection tier can assign to ScanResult.era.
-# Confirmed by grepping every `era=` assignment package-wide, not just
+# The full platform vocabulary any detection tier can assign to ScanResult.platform.
+# Confirmed by grepping every `platform=` assignment package-wide, not just
 # guessed from the platform list. "unknown" and "cdrom_sync_ambiguous" are
 # deliberately excluded: both are internal return values of plain str-typed
 # helper functions (magic_detect._resolve_ps_generation,
 # resolve_ps_generation_from_file, and a magic_signatures.toml sentinel
-# compared via ==), never assigned to era= on a ScanResult.
-Era = Literal[
+# compared via ==), never assigned to platform= on a ScanResult.
+Platform = Literal[
     "ps1", "ps2", "ps3",
     "xbox", "xbox360",
     "dreamcast",
@@ -25,20 +25,20 @@ class Status(StrEnum):
     A StrEnum, so each member compares equal to its plain string value
     (Status.GUESS == "guess").
 
-    identified: era is set and authoritative (proof, see ScanResult).
-    guess: TRANSITIONAL. era is set but not authoritative (size thresholds,
+    identified: platform is set and authoritative (proof, see ScanResult).
+    guess: TRANSITIONAL. platform is set but not authoritative (size thresholds,
         extension-only shortcuts, directory heuristics, PE OS-version
-        guesses, ...). It exists only because era still carries guesses
-        today, and is to be removed once era stops carrying them.
-    ambiguous: era is None, but the signal narrows the answer to a few
-        candidate eras (see ScanResult.candidates).
-    container_only: era is None. The container or filesystem was confirmed
+        guesses, ...). It exists only because platform still carries guesses
+        today, and is to be removed once platform stops carrying them.
+    ambiguous: platform is None, but the signal narrows the answer to a few
+        candidate platforms (see ScanResult.candidates).
+    container_only: platform is None. The container or filesystem was confirmed
         (ISO 9660, CHD, a cue/bin pair), but nothing named a platform.
-    unsupported: era is None. The input was recognised as something this
-        package does not map to an era (.nds, an index entry with no era, a
+    unsupported: platform is None. The input was recognised as something this
+        package does not map to a platform (.nds, an index entry with no platform, a
         path that is neither file nor directory).
-    no_signal: era is None and nothing usable was found.
-    error: era is None because the input could not be examined (missing
+    no_signal: platform is None and nothing usable was found.
+    error: platform is None because the input could not be examined (missing
         path, read or parse error, the detect() catch-all).
     """
     IDENTIFIED = "identified"
@@ -65,7 +65,7 @@ class Method(StrEnum):
     extension: file extension alone.
     size_heuristic: a file or logical size threshold decided the result.
     title_match: an exact normalized filename-title match against the hash
-        index, scoped to the candidate eras of a container (used for CHDs,
+        index, scoped to the candidate platforms of a container (used for CHDs,
         whose raw bytes cannot be hash-matched). Never authoritative.
     none: no rule produced a signal (no_signal and error results).
     """
@@ -120,8 +120,8 @@ def tier_for_confidence(confidence: float) -> Tier:
 
 
 class Candidate(NamedTuple):
-    """One era an ambiguous result could be: (era, tier, evidence_codes)."""
-    era: str
+    """One platform an ambiguous result could be: (platform, tier, evidence_codes)."""
+    platform: str
     tier: Tier
     evidence: tuple[str, ...] = ()
 
@@ -141,13 +141,13 @@ class IssueCode(StrEnum):
 
     CLAIM_UNVERIFIED: the result rests on a claim that was not checked against
         the data (a CHD header rawsha1 hit).
-    HASH_WEAK: the era came from an md5 or crc32 hit alone, with no
+    HASH_WEAK: the platform came from an md5 or crc32 hit alone, with no
         corroborating structural evidence.
-    CONFLICTING_EVIDENCE: a hash hit named a different era than the structure.
-    WRONG_ERA: classify()'s title fallback searched the supplied era first,
+    CONFLICTING_EVIDENCE: a hash hit named a different platform than the structure.
+    WRONG_PLATFORM (string value "WRONG_ERA"): classify()'s title fallback searched the supplied platform first,
         found no match there at or above the threshold, and found one in
-        another era.
-    AMBIGUOUS_CONTAINER: several candidate eras matched the title of a
+        another platform.
+    AMBIGUOUS_CONTAINER: several candidate platforms matched the title of a
         container whose platform could not be read.
     UNSUPPORTED_LAYOUT: a recognised container layout this package does not
         parse.
@@ -156,13 +156,13 @@ class IssueCode(StrEnum):
     CLAIM_UNVERIFIED = "CLAIM_UNVERIFIED"
     HASH_WEAK = "HASH_WEAK"
     CONFLICTING_EVIDENCE = "CONFLICTING_EVIDENCE"
-    WRONG_ERA = "WRONG_ERA"
+    WRONG_PLATFORM = "WRONG_ERA"
     AMBIGUOUS_CONTAINER = "AMBIGUOUS_CONTAINER"
     UNSUPPORTED_LAYOUT = "UNSUPPORTED_LAYOUT"
     CHD_VERSION_UNSUPPORTED = "CHD_VERSION_UNSUPPORTED"
 
 
-_ERA_STATUSES = frozenset({Status.IDENTIFIED, Status.GUESS})
+_PLATFORM_STATUSES = frozenset({Status.IDENTIFIED, Status.GUESS})
 
 # ClassifyResult.hash_kind's value space.
 HashKind = Literal["sha1", "chd_rawsha1", "md5", "crc32"]
@@ -194,31 +194,35 @@ class ScanResult:
         directly usable yet" role but for a format-conversion step instead of
         an install step. Never set from file size.
 
-    The fields above are unchanged; era is still populated exactly as before
+    platform is one of the Platform slugs ("ps2"). platform_name is the system
+    name the matched index entry was catalogued under ("Sony - PlayStation 2"),
+    set only by an index match.
+
+    platform is still populated exactly as before
     (including guesses). The keyword-only fields below say how to read it:
 
-    status: a Status. Use this, not "era is None", to decide what a result
-        means. Left out, it is derived: identified when era is set and
-        authoritative is True, guess when era is set otherwise, no_signal when
-        era is None. "guess" is TRANSITIONAL: it exists only because era still
-        carries non-authoritative answers, and will be removed once era stops
+    status: a Status. Use this, not "platform is None", to decide what a result
+        means. Left out, it is derived: identified when platform is set and
+        authoritative is True, guess when platform is set otherwise, no_signal when
+        platform is None. "guess" is TRANSITIONAL: it exists only because platform still
+        carries non-authoritative answers, and will be removed once platform stops
         carrying guesses.
     method: a Method naming the rule that produced the result (none when no
         rule produced a signal).
-    authoritative: True only when era was determined from proof (a sha1 index
+    authoritative: True only when platform was determined from proof (a sha1 index
         hit on a non-CHD file's own bytes, a platform-unique magic signature).
         A CHD header rawsha1 hit is a claim (the header is forgeable and not
-        checked against the hunks) and an md5 hit is corroboration only (the
-        index stores no sizes yet), so both are False. Always False when era
+        checked against the hunks) and an md5 hit is corroboration only, so
+        both are False. Always False when platform
         is None.
     container: the confirmed container/filesystem, when one was confirmed:
         "iso9660", "xdvdfs", "bin_cue", "chd" (a CHD with no recognised media
         tag, or an unsupported header version), "chd_cd" (CHT2, CHTR or CHCD
         tag), "chd_dvd" (DVD tag) or "chd_gd" (CHGD or CHGT tag). None
         otherwise.
-    candidates: the eras the signal narrows to, as Candidate(era, tier,
+    candidates: the platforms the signal narrows to, as Candidate(platform, tier,
         evidence_codes) tuples. Set for ambiguous results and for
-        container_only results whose container narrows the eras (a CD or DVD
+        container_only results whose container narrows the platforms (a CD or DVD
         CHD, an XDVDFS volume with no or both executables); empty otherwise.
     evidence: short stable codes for the specific signals behind the result
         (e.g. "pvd_volume_label_keyword"), finer-grained than method.
@@ -226,16 +230,16 @@ class ScanResult:
         unavailable, rejected pointer, ...). warnings is still populated as
         before; issues do not replace it.
     platform_hint: a human-readable platform the signal points at when the
-        platform field is not set (e.g. "Nintendo DS" for an unsupported .nds).
+        platform and platform_name fields are not set (e.g. "Nintendo DS" for an unsupported .nds).
 
     __post_init__ coerces plain strings and tuples to the enum/NamedTuple
-    types and raises ValueError for contradictory combinations (an era-less
-    result marked authoritative or identified/guess, an era-carrying result
+    types and raises ValueError for contradictory combinations (a platform-less
+    result marked authoritative or identified/guess, a platform-carrying result
     with any other status, or a status that disagrees with authoritative).
     """
     title: str | None
-    platform: str | None
-    era: Era | None
+    platform_name: str | None
+    platform: Platform | None
     confidence: float
     reason: str
     requires_install: bool = False
@@ -261,9 +265,9 @@ class ScanResult:
         self.candidates = tuple(
             Candidate(c[0], Tier(c[1]), tuple(c[2]) if len(c) > 2 else ()) for c in self.candidates
         )
-        has_era = self.era is not None
+        has_platform = self.platform is not None
         if self.status is None:
-            if not has_era:
+            if not has_platform:
                 self.status = Status.NO_SIGNAL
             elif self.authoritative:
                 self.status = Status.IDENTIFIED
@@ -271,11 +275,11 @@ class ScanResult:
                 self.status = Status.GUESS
         else:
             self.status = Status(self.status)
-        if not has_era and self.authoritative:
-            raise ValueError("authoritative=True requires an era")
-        if has_era != (self.status in _ERA_STATUSES):
-            raise ValueError(f"status {self.status!r} does not fit era {self.era!r}")
-        if has_era and (self.status is Status.IDENTIFIED) != self.authoritative:
+        if not has_platform and self.authoritative:
+            raise ValueError("authoritative=True requires a platform")
+        if has_platform != (self.status in _PLATFORM_STATUSES):
+            raise ValueError(f"status {self.status!r} does not fit platform {self.platform!r}")
+        if has_platform and (self.status is Status.IDENTIFIED) != self.authoritative:
             raise ValueError(f"status {self.status!r} does not fit authoritative={self.authoritative}")
 
 
@@ -288,7 +292,7 @@ def null_scan_result() -> ScanResult:
     returned by reference from five call sites would let that mutation leak
     into every other caller's "no signal" result.
     """
-    return ScanResult(title=None, platform=None, era=None, confidence=0.0, reason="")
+    return ScanResult(title=None, platform_name=None, platform=None, confidence=0.0, reason="")
 
 
 @dataclass(slots=True)
@@ -318,8 +322,9 @@ class VerifyResult:
     The hash is over the raw file bytes, including for .chd files. The
     embedded CHD rawsha1 is not used here.
 
-    issues: keyword-only, defaulted. Issue(code, message) tuples; today only
-    "INDEX_UNAVAILABLE" for "unchecked".
+    issues: keyword-only, defaulted. Issue(code, message) tuples:
+    "INDEX_UNAVAILABLE" for "unchecked", "INDEX_MISSING" when a missing custom
+    index file was treated as empty.
     """
     status: Literal["matched", "mismatched", "not_in_index", "unchecked"]
     computed_sha1: str
@@ -347,7 +352,8 @@ class ClassifyResult:
             data, so that hit is "caution".
         "caution", a weaker hit: either the sha1 of a CHD's header rawsha1
             matched (hash_kind "chd_rawsha1", issue CLAIM_UNVERIFIED), or no
-            sha1 matched but md5 or crc32 exactly matches an entry. Real
+            sha1 matched but md5 or crc32 matches an entry of the supplied
+            platform whose recorded size equals the file's. Real
             index coverage, weaker confidence than a verified sha1 hit.
         "mismatch", no hash of any kind matched, but the title is an
             approximate (>=threshold) match for a title that does exist in
@@ -357,19 +363,20 @@ class ClassifyResult:
             after bracketed tags are stripped, and it counts only if it
             reaches the threshold (default 0.80) and the numbers in both
             titles (digits and Roman numerals) are equal, so sequels that
-            differ only by a number do not match. The supplied era is
+            differ only by a number do not match. The supplied platform is
             searched on its own first: a match there at or above the
-            threshold is used, even if another era scores higher. Only when
-            the supplied era has no such match are the other eras searched,
+            threshold is used, even if another platform scores higher. Only when
+            the supplied platform has no such match are the other platforms searched,
             and if one matches the status is still "mismatch" but
-            matched_era names that era and the issue WRONG_ERA is added.
-            With era=None the title search is skipped.
+            matched_platform names that platform and the issue WRONG_ERA is added.
+            With platform=None the title search is skipped.
         "not_in_index", no hash matched and no confident title match either.
             Neutral, "we have no data on this file", not a warning.
-        "unchecked", no classification was possible, for one of two reasons
+        "unchecked", no classification was possible, for one of three reasons
             that the issue code tells apart. "HASH_FAILED": the file could not
             be hashed at all (missing, unreadable, permission error); only an
-            OSError from hashing produces this. "INDEX_UNAVAILABLE": the file
+            OSError from hashing produces this. "CHD_VERSION_UNSUPPORTED": a CHD
+            whose header version is not 5. "INDEX_UNAVAILABLE": the file
             hashed fine but the hash index could not be obtained or used
             (offline mode, download backoff or failure, an oversized or
             corrupt index, an unreadable index file). classify(strict=True)
@@ -388,19 +395,19 @@ class ClassifyResult:
     Keyword-only, defaulted additions (statuses and the fields above are
     unchanged):
 
-    matched_era: the era of the index entry a hash matched ("verified",
-        "caution"), or, for "mismatch", the era of the matched title (the
-        supplied era, unless WRONG_ERA is reported). None otherwise, and None
-        when the matched entry's era is missing or not a string.
+    matched_platform: the platform of the index entry a hash matched ("verified",
+        "caution"), or, for "mismatch", the platform of the matched title (the
+        supplied platform, unless WRONG_ERA is reported). None otherwise, and None
+        when the matched entry's platform is missing or not a string.
     hash_kind: which hash matched: "sha1" (the file's own sha1),
         "chd_rawsha1" (a CHD header's embedded rawsha1), "md5" or "crc32".
         None when no hash matched.
-    issues: Issue(code, message) tuples: "HASH_FAILED" or "INDEX_UNAVAILABLE"
-        for "unchecked", "INDEX_MISSING" when a missing custom index file was
+    issues: Issue(code, message) tuples: "HASH_FAILED", "INDEX_UNAVAILABLE" or
+        "CHD_VERSION_UNSUPPORTED" for "unchecked", "INDEX_MISSING" when a missing custom index file was
         treated as empty, "CHD_RAWSHA1_MISSING" when a .chd had no usable
         embedded rawsha1 and its raw file sha1 was looked up instead,
         "CLAIM_UNVERIFIED" on a CHD header rawsha1 hit, and "WRONG_ERA" on a
-        "mismatch" whose best title match lies outside the supplied era.
+        "mismatch" whose best title match lies outside the supplied platform.
     """
     status: Literal["verified", "caution", "mismatch", "not_in_index", "unchecked"]
     computed_sha1: str | None
@@ -408,7 +415,7 @@ class ClassifyResult:
     similarity: float | None
     reason: str
     _: KW_ONLY
-    matched_era: str | None = None
+    matched_platform: str | None = None
     hash_kind: HashKind | None = None
     issues: tuple[Issue, ...] = ()
 

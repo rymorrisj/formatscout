@@ -53,11 +53,11 @@ _CHT2_TRACK_TYPES = frozenset({
 })
 _CHT2_SUBTYPES = frozenset({"NONE", "RW", "RW_RAW"})
 
-# Candidate eras a container-level tag narrows to. A CD tag cannot tell PS1 from
+# Candidate platforms a container-level tag narrows to. A CD tag cannot tell PS1 from
 # PS2 (the CHD does not say which disc is inside), and the DVD tag is shared by
 # every DVD-based console this package knows.
-_CD_CANDIDATE_ERAS = ("ps1", "ps2")
-_DVD_CANDIDATE_ERAS = ("ps2", "xbox", "xbox360")
+_CD_CANDIDATE_PLATFORMS = ("ps1", "ps2")
+_DVD_CANDIDATE_PLATFORMS = ("ps2", "xbox", "xbox360")
 
 
 def _read_header_prefix(fh) -> tuple[int, int] | None:
@@ -113,7 +113,7 @@ def _parse_cht2_payload(payload: bytes) -> tuple[str, ...]:
 
     chdman writes NUL-terminated "KEY:VALUE" tokens separated by spaces
     ("TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:300 ..."). Only TYPE and
-    SUBTYPE are used, and only when the value is on an allow-list. No era is
+    SUBTYPE are used, and only when the value is on an allow-list. No platform is
     derived from them.
     """
     text = payload.split(b"\x00", 1)[0].decode("ascii", errors="ignore")
@@ -146,7 +146,7 @@ def _container_only(
     candidates: tuple[Candidate, ...] = (),
 ) -> ScanResult:
     return ScanResult(
-        title=None, platform=None, era=None, confidence=0.0, reason=reason,
+        title=None, platform_name=None, platform=None, confidence=0.0, reason=reason,
         warnings=warnings or [], status=Status.CONTAINER_ONLY, method=Method.STRUCTURAL,
         container=container, evidence=evidence, issues=issues, candidates=candidates,
     )
@@ -158,21 +158,21 @@ def _tag_result(tag: bytes, extra_evidence: tuple[str, ...]) -> ScanResult:
     tag_name = tag.decode("ascii")
     if tag in _GD_TAGS:
         return ScanResult(
-            title=None, platform=None, era="dreamcast", confidence=0.85,
+            title=None, platform_name=None, platform="dreamcast", confidence=0.85,
             reason=f"CHD metadata {tag_name} tag indicates GD-ROM (Dreamcast)",
             warnings=["not authoritative: Sega NAOMI GD-ROM images use the same GD-ROM track tags"],
             method=Method.STRUCTURAL, authoritative=False, container="chd_gd",
             evidence=base + (f"chd_meta_{tag_name.lower()}",) + extra_evidence,
         )
     if tag == _META_DVD:
-        eras, container, code, label = _DVD_CANDIDATE_ERAS, "chd_dvd", "chd_meta_dvd", "DVD"
+        platforms, container, code, label = _DVD_CANDIDATE_PLATFORMS, "chd_dvd", "chd_meta_dvd", "DVD"
     else:
-        eras, container, code, label = _CD_CANDIDATE_ERAS, "chd_cd", f"chd_meta_{tag_name.lower()}", "CD"
+        platforms, container, code, label = _CD_CANDIDATE_PLATFORMS, "chd_cd", f"chd_meta_{tag_name.lower()}", "CD"
     return _container_only(
         f"CHD {label} image (metadata {tag_name.strip()} tag); the tag does not name a platform",
         container=container, evidence=base + (code,) + extra_evidence,
-        warnings=[f"CHD {label} tag does not identify the platform, candidates: {', '.join(eras)}"],
-        candidates=tuple(Candidate(era, Tier.WEAK, (code,)) for era in eras),
+        warnings=[f"CHD {label} tag does not identify the platform, candidates: {', '.join(platforms)}"],
+        candidates=tuple(Candidate(platform, Tier.WEAK, (code,)) for platform in platforms),
     )
 
 
@@ -181,17 +181,17 @@ def detect_chd_platform(path: Path) -> ScanResult:
     Inspect a CHD's header and metadata chain. Never raises.
 
     Only header version 5 is read. Any other version is a container_only result
-    (era None, container "chd") carrying a CHD_VERSION_UNSUPPORTED issue; the
+    (platform None, container "chd") carrying a CHD_VERSION_UNSUPPORTED issue; the
     metadata chain of other versions is never walked.
 
     The first recognised tag in the v5 metadata chain decides the result, and
     the logical size never does:
-      CHT2, CHTR, CHCD (CD)  container_only, container "chd_cd", era None,
+      CHT2, CHTR, CHCD (CD)  container_only, container "chd_cd", platform None,
                              candidates ps1, ps2. CHT2's text payload adds
                              chd_cht2_* evidence codes.
-      DVD tag ("DVD ")       container_only, container "chd_dvd", era None,
+      DVD tag ("DVD ")       container_only, container "chd_dvd", platform None,
                              candidates ps2, xbox, xbox360.
-      CHGD, CHGT (GD-ROM)    era dreamcast, status guess, authoritative False
+      CHGD, CHGT (GD-ROM)    platform dreamcast, status guess, authoritative False
                              (NAOMI GD-ROMs share the tags), container "chd_gd".
       none of the above      container_only, container "chd".
     Bad magic is no_signal, a truncated header container_only with a
@@ -209,7 +209,7 @@ def detect_chd_platform(path: Path) -> ScanResult:
                 )
             if prefix is None:
                 return ScanResult(
-                    title=None, platform=None, era=None, confidence=0.0,
+                    title=None, platform_name=None, platform=None, confidence=0.0,
                     reason="CHD magic bytes not found, not a valid CHD file",
                     status=Status.NO_SIGNAL, method=Method.NONE,
                 )
@@ -269,7 +269,7 @@ def detect_chd_platform(path: Path) -> ScanResult:
     except (OSError, struct.error) as exc:
         logger.debug("Failed to read CHD metadata from %s: %s", path, exc)
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason=f"CHD read error: {exc}",
             status=Status.ERROR, method=Method.NONE,
         )

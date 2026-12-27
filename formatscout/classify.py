@@ -13,13 +13,13 @@ from .validators.chd_validator import extract_embedded_sha1, unsupported_version
 # suite points it at a tmp path; leave it None in application code.
 _INDEX_PATH: Path | None = None
 _DEFAULT_THRESHOLD = 0.80
-# How many title candidates classify() asks for per search (the supplied era
+# How many title candidates classify() asks for per search (the supplied platform
 # is searched separately, so this never limits whether its match is found).
 _TITLE_CANDIDATES = 5
 
 
 def classify(
-    path: Path, title: str, era: str | None, *, threshold: float = _DEFAULT_THRESHOLD,
+    path: Path, title: str, platform: str | None, *, threshold: float = _DEFAULT_THRESHOLD,
     index_path: "Path | str | None" = None, strict: bool = False,
 ) -> ClassifyResult:
     """Five-state verification classification, see ClassifyResult for what
@@ -30,24 +30,25 @@ def classify(
     index_path: keyword-only, the hash index to use instead of the
     FORMATSCOUT_INDEX_PATH / default-cache resolution (see index_path.py).
 
-    status="unchecked" covers two cases, told apart by the issue code: an
-    OSError while hashing the file (HASH_FAILED), and an index that cannot be
+    status="unchecked" covers three cases, told apart by the issue code: an
+    OSError while hashing the file (HASH_FAILED), a CHD whose header version is
+    not 5 (CHD_VERSION_UNSUPPORTED), and an index that cannot be
     obtained or used (INDEX_UNAVAILABLE: offline mode, backoff, a failed
     download, an oversized or corrupt index; computed_sha1 is still set).
-    With strict=True the second case raises IndexUnavailable instead. A
-    missing index file at a custom path (FileNotFoundError) is neither: it is
+    With strict=True the last case raises IndexUnavailable instead. A
+    missing index file at a custom path (FileNotFoundError) is none of these: it is
     treated as an empty index, with an INDEX_MISSING issue.
 
-    Title fallback (no hash matched): the best title match inside *era* is
-    computed on its own (fuzzy_title_match(eras=[era])), separately from the
-    cross-era search, so other-era candidates can never push it out. When
-    *era* has a match at or above *threshold*, the result is "mismatch" with
-    that title and matched_era=era, even if another era scores the same or
-    higher (ties and near-ties favour the supplied era). Only when *era* has
-    no such match is every other era searched; if one matches, the status is
-    still "mismatch" but matched_title/similarity describe that out-of-era
-    title, matched_era is its era, and a WRONG_ERA issue is added.
-    era=None (or empty) still skips the title fallback entirely (fail closed).
+    Title fallback (no hash matched): the best title match inside *platform* is
+    computed on its own (fuzzy_title_match(platforms=[platform])), separately from the
+    cross-platform search, so other-platform candidates can never push it out. When
+    *platform* has a match at or above *threshold*, the result is "mismatch" with
+    that title and matched_platform=platform, even if another platform scores the same or
+    higher (ties and near-ties favour the supplied platform). Only when *platform* has
+    no such match is every other platform searched; if one matches, the status is
+    still "mismatch" but matched_title/similarity describe that out-of-platform
+    title, matched_platform is its platform, and a WRONG_ERA issue is added.
+    platform=None (or empty) still skips the title fallback entirely (fail closed).
     Numeric tokens must agree for any title match (see fuzzy_title_match()),
     so sequels that differ only by a number no longer produce "mismatch".
     """
@@ -114,70 +115,70 @@ def classify(
             return ClassifyResult(
                 status="caution", computed_sha1=computed_sha1, matched_title=None, similarity=None,
                 reason=f"CHD header rawsha1 claim matches an index entry (unverified): {lookup_sha1}",
-                matched_era=_entry_era(index[lookup_sha1]), hash_kind=sha1_kind, issues=tuple(issues),
+                matched_platform=_entry_platform(index[lookup_sha1]), hash_kind=sha1_kind, issues=tuple(issues),
             )
         return ClassifyResult(
             status="verified", computed_sha1=computed_sha1, matched_title=None, similarity=None,
             reason=f"sha1 match: {lookup_sha1}",
-            matched_era=_entry_era(index[lookup_sha1]), hash_kind=sha1_kind, issues=tuple(issues),
+            matched_platform=_entry_platform(index[lookup_sha1]), hash_kind=sha1_kind, issues=tuple(issues),
         )
 
     # A weak hit counts only when the entry's recorded size equals the file's
-    # and its era is the supplied one. Entries without a size never count.
-    if not is_chd and era:
+    # and its platform is the supplied one. Entries without a size never count.
+    if not is_chd and platform:
         entry = _hash_lookup.weak_entry(md5_index, hashes.md5, path)
-        if entry is not None and _entry_era(entry) == era:
+        if entry is not None and _entry_platform(entry) == platform:
             return ClassifyResult(
                 status="caution", computed_sha1=computed_sha1, matched_title=None, similarity=None,
                 reason=f"md5 match, no sha1 match: {hashes.md5}",
-                matched_era=era, hash_kind="md5", issues=tuple(issues),
+                matched_platform=platform, hash_kind="md5", issues=tuple(issues),
             )
         entry = _hash_lookup.weak_entry(crc32_index, hashes.crc32, path)
-        if entry is not None and _entry_era(entry) == era:
+        if entry is not None and _entry_platform(entry) == platform:
             return ClassifyResult(
                 status="caution", computed_sha1=computed_sha1, matched_title=None, similarity=None,
                 reason=f"crc32 match, no sha1 match: {hashes.crc32}",
-                matched_era=era, hash_kind="crc32", issues=tuple(issues),
+                matched_platform=platform, hash_kind="crc32", issues=tuple(issues),
             )
 
     match: TitleMatch | None = None
-    if era:
+    if platform:
         try:
-            # The supplied era is searched on its own, so candidates from
-            # other eras can never crowd an in-era match out of a top-k.
-            in_era = fuzzy_title_match(
-                title, index_path=resolved_index, eras=(era,), threshold=threshold, limit=_TITLE_CANDIDATES,
+            # The supplied platform is searched on its own, so candidates from
+            # other platforms can never crowd an in-platform match out of a top-k.
+            in_platform = fuzzy_title_match(
+                title, index_path=resolved_index, platforms=(platform,), threshold=threshold, limit=_TITLE_CANDIDATES,
             )
-            other = [] if in_era else fuzzy_title_match(
+            other = [] if in_platform else fuzzy_title_match(
                 title, index_path=resolved_index, threshold=threshold, limit=_TITLE_CANDIDATES,
             )
         except IndexUnavailable as exc:
             if strict:
                 raise
             return _index_unchecked(path, computed_sha1, exc)
-        match = in_era[0] if in_era else _best_other_era_match(other, era)
-    if match is not None and match.era == era:
+        match = in_platform[0] if in_platform else _best_other_platform_match(other, platform)
+    if match is not None and match.platform == platform:
         return ClassifyResult(
             status="mismatch", computed_sha1=computed_sha1, matched_title=match.title, similarity=match.score,
             reason=(
                 f"title '{title}' is a {match.score:.0%} match for indexed title "
                 f"'{match.title}', but no hash from this file matches any entry for it"
             ),
-            matched_era=era, issues=tuple(issues),
+            matched_platform=platform, issues=tuple(issues),
         )
     if match is not None:
-        wrong_era = one_line(
-            f"best title match '{match.title}' is in era '{match.era}', not the supplied era '{era}'", limit=200,
+        wrong_platform = one_line(
+            f"best title match '{match.title}' is in platform '{match.platform}', not the supplied '{platform}'", limit=200,
         )
-        issues.append(Issue(IssueCode.WRONG_ERA, wrong_era))
+        issues.append(Issue(IssueCode.WRONG_PLATFORM, wrong_platform))
         return ClassifyResult(
             status="mismatch", computed_sha1=computed_sha1, matched_title=match.title, similarity=match.score,
             reason=(
                 f"title '{title}' is a {match.score:.0%} match for indexed title "
-                f"'{match.title}' in era '{match.era}', outside the supplied era '{era}', "
+                f"'{match.title}' in platform '{match.platform}', outside the supplied platform '{platform}', "
                 "and no hash from this file matches any entry"
             ),
-            matched_era=match.era, issues=tuple(issues),
+            matched_platform=match.platform, issues=tuple(issues),
         )
 
     return ClassifyResult(
@@ -198,15 +199,15 @@ def _index_unchecked(path: Path, computed_sha1: str, exc: IndexUnavailable) -> C
     )
 
 
-def _best_other_era_match(matches: list[TitleMatch], era: str) -> TitleMatch | None:
-    """The best of *matches* (sorted best first) outside *era*, or None. Only
-    consulted once *era* itself has no match at or above the threshold; the
+def _best_other_platform_match(matches: list[TitleMatch], platform: str) -> TitleMatch | None:
+    """The best of *matches* (sorted best first) outside *platform*, or None. Only
+    consulted once *platform* itself has no match at or above the threshold; the
     filter guards against the index changing between the two searches."""
-    return next((candidate for candidate in matches if candidate.era != era), None)
+    return next((candidate for candidate in matches if candidate.platform != platform), None)
 
 
-def _entry_era(entry: object) -> str | None:
-    """The era of a matched index entry, or None when it is missing or not a
+def _entry_platform(entry: object) -> str | None:
+    """The platform of a matched index entry, or None when it is missing or not a
     string (index files can be user-built, so values are not trusted)."""
-    era = entry.get("era") if isinstance(entry, dict) else None
-    return era if isinstance(era, str) else None
+    platform = entry.get("era") if isinstance(entry, dict) else None
+    return platform if isinstance(platform, str) else None

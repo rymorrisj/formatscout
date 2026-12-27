@@ -40,19 +40,19 @@ _MAX_LIMIT = 50
 
 
 class TitleMatch(NamedTuple):
-    """One fuzzy_title_match() candidate: the index entry's era, its original
+    """One fuzzy_title_match() candidate: the index entry's platform, its original
     title, and the SequenceMatcher ratio of the normalized titles."""
-    era: str
+    platform: str
     title: str
     score: float
 
 
 class ExactTitleMatch(NamedTuple):
-    """One exact_title_matches() hit: era, original indexed title, and the
-    entry's platform string (None when missing or not a string)."""
-    era: str
+    """One exact_title_matches() hit: platform, original indexed title, and the
+    entry's DAT system name (None when missing or not a string)."""
+    platform: str
     title: str
-    platform: str | None
+    platform_name: str | None
 
 
 class _Title(NamedTuple):
@@ -60,7 +60,7 @@ class _Title(NamedTuple):
     original: str
     numbers: tuple[str, ...]  # _numeric_tokens(key)
     key: str  # normalized with a disc suffix removed, what exact matching compares
-    platform: str | None
+    platform_name: str | None
 
 
 class _Signature(NamedTuple):
@@ -72,18 +72,18 @@ class _Signature(NamedTuple):
 class _TitleCache(NamedTuple):
     path: Path
     signature: _Signature  # of the file the tables were built from
-    eras: tuple[str, ...]  # every era in that index, in first-appearance order
-    tables: dict[str, list[_Title]]  # {era: titles}, only for eras built so far
+    platforms: tuple[str, ...]  # every platform in that index, in first-appearance order
+    tables: dict[str, list[_Title]]  # {platform: titles}, only for platforms built so far
 
 
 # The title tables of the one index used most recently, or None. Tables are
-# built per era, only for the eras a call asks for (one pass over the index,
+# built per platform, only for the platforms a call asks for (one pass over the index,
 # which hash_lookup.load_index keeps in its own single-entry cache), and kept
-# as one entry per era. Memory bound: one index at a time; per era, at most
+# as one entry per platform. Memory bound: one index at a time; per platform, at most
 # one _Title per distinct title (so at most one per index entry in total),
 # each holding a title of at most 4 * _MAX_TITLE_CHARS characters and two
-# normalized forms of at most _MAX_TITLE_CHARS. Only eras present in the
-# index get an entry, so caller-supplied era names cannot grow the cache.
+# normalized forms of at most _MAX_TITLE_CHARS. Only platforms present in the
+# index get an entry, so caller-supplied platform names cannot grow the cache.
 # Replaced (never mutated) once the new tables are complete, never evicted
 # beforehand, so a failed load keeps the working tables; stored only when the
 # index's mtime and size were the same before and after load_index().
@@ -154,42 +154,42 @@ def _numeric_tokens(text: str) -> tuple[str, ...]:
 def _build_tables(
     index: dict, wanted: frozenset[str] | None,
 ) -> tuple[tuple[str, ...], dict[str, list[_Title]]]:
-    """One pass over *index*: every era it holds (first-appearance order) and
-    {era: [_Title, ...]} for the eras in *wanted* (None: all). Each built era
+    """One pass over *index*: every platform it holds (first-appearance order) and
+    {platform: [_Title, ...]} for the platforms in *wanted* (None: all). Each built platform
     present in the index gets an entry, an empty list when none of its titles
     is usable, so it is not rebuilt later."""
-    all_eras: dict[str, None] = {}
+    all_platforms: dict[str, None] = {}
     tables: dict[str, list[_Title]] = {}
     seen: dict[str, set[str]] = {}
     for entry in index.values():
-        entry_era = entry.get("era")
-        if not isinstance(entry_era, str):
+        entry_platform = entry.get("era")
+        if not isinstance(entry_platform, str):
             continue
-        all_eras[entry_era] = None
-        if wanted is not None and entry_era not in wanted:
+        all_platforms[entry_platform] = None
+        if wanted is not None and entry_platform not in wanted:
             continue
-        era_titles = tables.setdefault(entry_era, [])
+        platform_titles = tables.setdefault(entry_platform, [])
         original = entry.get("title")
         if not isinstance(original, str) or not original or len(original) > 4 * _MAX_TITLE_CHARS:
             continue
-        era_seen = seen.setdefault(entry_era, set())
-        if original in era_seen:
+        platform_seen = seen.setdefault(entry_platform, set())
+        if original in platform_seen:
             continue
-        era_seen.add(original)
+        platform_seen.add(original)
         normalized = _normalize_title(original)
         if not normalized or len(normalized) > _MAX_TITLE_CHARS:
             continue
         key = _strip_disc_suffix(normalized)
-        platform = entry.get("platform")
-        era_titles.append(_Title(
-            normalized, original, _numeric_tokens(key), key, platform if isinstance(platform, str) else None,
+        platform_name = entry.get("platform")
+        platform_titles.append(_Title(
+            normalized, original, _numeric_tokens(key), key, platform_name if isinstance(platform_name, str) else None,
         ))
-    return tuple(all_eras), tables
+    return tuple(all_platforms), tables
 
 
-def _title_table(index_path: Path, eras: Iterable[str] | None = None) -> dict[str, list[_Title]]:
-    """{era: [_Title, ...]} for the requested *eras* (None: every era in the
-    index) that the index holds, in index first-appearance order. Only eras
+def _title_table(index_path: Path, platforms: Iterable[str] | None = None) -> dict[str, list[_Title]]:
+    """{platform: [_Title, ...]} for the requested *platforms* (None: every platform in the
+    index) that the index holds, in index first-appearance order. Only platforms
     not already cached are built (see _title_cache). A missing index
     (FileNotFoundError) is an empty table; other index failures propagate as
     IndexUnavailable."""
@@ -207,7 +207,7 @@ def _title_table(index_path: Path, eras: Iterable[str] | None = None) -> dict[st
     # the file the signature describes, so use it without caching anything.
     signature = before if before is not None and before == after else None
 
-    wanted = None if eras is None else frozenset(eras)
+    wanted = None if platforms is None else frozenset(platforms)
     if wanted is not None and not wanted:
         return {}
 
@@ -217,34 +217,34 @@ def _title_table(index_path: Path, eras: Iterable[str] | None = None) -> dict[st
             cached = None
 
         if cached is None:
-            all_eras, tables = _build_tables(index, wanted)
+            all_platforms, tables = _build_tables(index, wanted)
             if signature is not None:
-                _title_cache = _TitleCache(index_path, signature, all_eras, tables)
+                _title_cache = _TitleCache(index_path, signature, all_platforms, tables)
         else:
-            all_eras = cached.eras
-            requested = all_eras if wanted is None else [era for era in all_eras if era in wanted]
-            missing = frozenset(era for era in requested if era not in cached.tables)
+            all_platforms = cached.platforms
+            requested = all_platforms if wanted is None else [platform for platform in all_platforms if platform in wanted]
+            missing = frozenset(platform for platform in requested if platform not in cached.tables)
             tables = cached.tables
             if missing:
-                _all_eras, built = _build_tables(index, missing)
+                _all_platforms, built = _build_tables(index, missing)
                 # A new dict, so a table already handed out is never mutated.
                 tables = {**cached.tables, **built}
                 _title_cache = cached._replace(tables=tables)
 
-    return {era: tables[era] for era in all_eras if era in tables and (wanted is None or era in wanted)}
+    return {platform: tables[platform] for platform in all_platforms if platform in tables and (wanted is None or platform in wanted)}
 
 
 def fuzzy_title_match(
-    title: str, *, index_path: Path | None = None, eras: Iterable[str] | None = None,
+    title: str, *, index_path: Path | None = None, platforms: Iterable[str] | None = None,
     threshold: float = 0.80, limit: int = DEFAULT_LIMIT,
 ) -> list[TitleMatch]:
-    """Approximate title match across every era in the index (or only *eras*).
+    """Approximate title match across every platform in the index (or only *platforms*).
 
-    Returns up to *limit* (capped at 50) TitleMatch(era, title, score)
-    candidates whose score reaches *threshold*, best first (ties by era, then
+    Returns up to *limit* (capped at 50) TitleMatch(platform, title, score)
+    candidates whose score reaches *threshold*, best first (ties by platform, then
     title). Empty list (fail closed) when *title* is empty or normalizes to
     nothing, the index has no titles, or nothing clears *threshold*. Index
-    entries without a string era are never candidates.
+    entries without a string platform are never candidates.
 
     Matching: both sides are normalized (bracketed tags removed, lowercase,
     whitespace collapsed); the query is cut to MAX_QUERY_CHARS (256)
@@ -253,15 +253,10 @@ def fuzzy_title_match(
     their value, so "7" equals "VII" but "2" never equals "3"; a trailing
     disc number is ignored), then pass SequenceMatcher.real_quick_ratio() and
     quick_ratio() before the full ratio() is computed. Cost is one pass over
-    the titles of the searched eras with O(1)/O(len) prefilters per title;
+    the titles of the searched platforms with O(1)/O(len) prefilters per title;
     ratio() runs only for candidates whose upper bounds reach the current
-    cut-off. Only the searched eras' title tables are built and cached (see
-    _title_cache), so eras=[...] never builds the other eras.
-
-    Signature change from the era-scoped version: the positional *era*
-    parameter is gone (use eras=[...] to restrict), *index_path* is now
-    keyword-only, *limit* is new, and the result is a list of TitleMatch
-    instead of a (title, score) tuple or None.
+    cut-off. Only the searched platforms' title tables are built and cached (see
+    _title_cache), so platforms=[...] never builds the other platforms.
 
     index_path=None resolves like detect()'s index_path: FORMATSCOUT_INDEX_PATH,
     else the default cache (see index_path.py). A missing file at a custom
@@ -277,7 +272,7 @@ def fuzzy_title_match(
 
     if index_path is None:
         index_path = resolve_index_path()
-    table = _title_table(index_path, eras)
+    table = _title_table(index_path, platforms)
     if not table:
         return []
 
@@ -287,7 +282,7 @@ def fuzzy_title_match(
     # weakest only when strictly better, so ties keep the earlier entry.
     heap: list[tuple[float, int, TitleMatch]] = []
     arrival = 0
-    for era, titles in table.items():
+    for platform, titles in table.items():
         for entry in titles:
             if entry.numbers != numbers:
                 continue
@@ -299,26 +294,26 @@ def fuzzy_title_match(
             if score <= 0.0 or score < floor:
                 continue
             if len(heap) < limit:
-                heapq.heappush(heap, (score, arrival, TitleMatch(era, entry.original, score)))
+                heapq.heappush(heap, (score, arrival, TitleMatch(platform, entry.original, score)))
             elif score > heap[0][0]:
-                heapq.heapreplace(heap, (score, arrival, TitleMatch(era, entry.original, score)))
+                heapq.heapreplace(heap, (score, arrival, TitleMatch(platform, entry.original, score)))
             arrival += 1
 
-    return sorted((item[2] for item in heap), key=lambda m: (-m.score, m.era, m.title))
+    return sorted((item[2] for item in heap), key=lambda m: (-m.score, m.platform, m.title))
 
 
 def exact_title_matches(
-    title: str, eras: Iterable[str], *, index_path: Path | None = None,
+    title: str, platforms: Iterable[str], *, index_path: Path | None = None,
 ) -> list[ExactTitleMatch]:
-    """Eras among *eras* whose index holds a title equal to *title* after
+    """Platforms among *platforms* whose index holds a title equal to *title* after
     normalization (bracketed tags removed, lowercase, whitespace collapsed, a
-    trailing disc number removed). At most one ExactTitleMatch per era (the
-    first such title in index order), in the order of *eras*.
+    trailing disc number removed). At most one ExactTitleMatch per platform (the
+    first such title in index order), in the order of *platforms*.
 
     Fails closed (empty list) for an empty title, one longer than
     MAX_QUERY_CHARS after normalization (never truncated, so a cut cannot
     create a match), or an index with no titles. Cost is one equality scan
-    over the titles of the requested eras; only their title tables are built
+    over the titles of the requested platforms; only their title tables are built
     and cached (see _title_cache). index_path resolution and index
     failures are as in fuzzy_title_match().
     """
@@ -328,14 +323,14 @@ def exact_title_matches(
     if not key or len(key) > MAX_QUERY_CHARS:
         return []
 
-    requested = tuple(dict.fromkeys(eras))  # once: *eras* may be a one-shot iterator
+    requested = tuple(dict.fromkeys(platforms))  # once: *platforms* may be a one-shot iterator
     if index_path is None:
         index_path = resolve_index_path()
     table = _title_table(index_path, requested)
     out: list[ExactTitleMatch] = []
-    for era in requested:
-        for entry in table.get(era, ()):
+    for platform in requested:
+        for entry in table.get(platform, ()):
             if entry.key == key:
-                out.append(ExactTitleMatch(era, entry.original, entry.platform))
+                out.append(ExactTitleMatch(platform, entry.original, entry.platform_name))
                 break
     return out

@@ -3,13 +3,13 @@
 Two tests per case, same ids:
 * test_detect_returns_result: detect() returns a ScanResult and did not hit its
   catch-all "unexpected detection error" path. Applies to every case.
-* test_expected_era: the era equals Case.expect_era (the correct answer). Skipped
+* test_expected_platform: the platform equals Case.expect_platform (the correct answer). Skipped
   for NOT_ASSERTED cases. Known-wrong cases are strict xfail, so fixing the
   library turns them into failures until the known_wrong flag is removed.
 * test_expected_tags: ScanResult.method/authoritative equal
   Case.expect_method/expect_authoritative, for the cases that set them (never
-  known-wrong ones, so their xfail stays about the era alone). A separate
-  test, so a tag mismatch never hides behind or changes an era result.
+  known-wrong ones, so their xfail stays about the platform alone). A separate
+  test, so a tag mismatch never hides behind or changes a platform result.
 
 Isolation comes from conftest.py (fake home, network block, nonexistent index
 path); FORMATSCOUT_OFFLINE is set as well, and a case that needs a hash index
@@ -51,10 +51,10 @@ def _known_wrong_mark(case: Case):
 
 
 ALL_PARAMS = [pytest.param(case, id=case.id) for case in CASES]
-ERA_PARAMS = [
+PLATFORM_PARAMS = [
     pytest.param(case, id=case.id, marks=[_known_wrong_mark(case)] if case.known_wrong else [])
     for case in CASES
-    if case.expect_era is not NOT_ASSERTED
+    if case.expect_platform is not NOT_ASSERTED
 ]
 TAG_PARAMS = [pytest.param(case, id=case.id) for case in CASES if case.has_tag_expectations]
 
@@ -66,16 +66,16 @@ def test_detect_returns_result(case: Case, tmp_path: Path, monkeypatch):
     assert result.reason != _UNEXPECTED, result.warnings
 
 
-@pytest.mark.parametrize("case", ERA_PARAMS)
-def test_expected_era(case: Case, tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("case", PLATFORM_PARAMS)
+def test_expected_platform(case: Case, tmp_path: Path, monkeypatch):
     result = _run(case, tmp_path, monkeypatch)
-    assert result.era == case.expect_era, f"{result.era!r} (confidence {result.confidence}): {result.reason}"
+    assert result.platform == case.expect_platform, f"{result.platform!r} (confidence {result.confidence}): {result.reason}"
 
 
 @pytest.mark.parametrize("case", TAG_PARAMS)
 def test_expected_tags(case: Case, tmp_path: Path, monkeypatch):
     result = _run(case, tmp_path, monkeypatch)
-    assert result.era == case.expect_era, "tag expectations assume the era is already right"
+    assert result.platform == case.expect_platform, "tag expectations assume the platform is already right"
     if case.expect_method is not None:
         assert result.method == case.expect_method, f"{result.method!r}: {result.reason}"
     if case.expect_authoritative is not None:

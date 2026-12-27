@@ -1,8 +1,8 @@
-"""Detection corpus: a table of synthetic samples and the era a correct detector returns.
+"""Detection corpus: a table of synthetic samples and the platform a correct detector returns.
 
 Each Case builds one tiny sample (a file, a file plus siblings, or a
 directory) inside a scratch directory and says what detect() SHOULD return
-for it. expect_era is the correct answer, not the current behavior. Where the
+for it. expect_platform is the correct answer, not the current behavior. Where the
 current behavior differs, the case is flagged known_wrong with the finding
 IDs below; test_corpus.py applies pytest.mark.xfail(strict=True) to those, so
 fixing the library makes the test XPASS (a failure) until the flag is removed.
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from formatscout import detector
 from formatscout.magic import magic_detect
-from formatscout.result import Era, Method
+from formatscout.result import Method, Platform
 from formatscout.tests import smart_media_fixtures as fx
 from formatscout.tests.builders import chd, index, pe, roms, sectors, xdvdfs
 from formatscout.tests.builders.cue import build_cue
@@ -36,7 +36,7 @@ FINDINGS: dict[str, str] = {
     "F-PKG-EXT-ONLY": "Every .pkg is called ps3 from its extension, including a PS4 package.",
     "F-EXT-ONLY-EMPTY": (
         "Extension-only shortcuts (.xiso .xex .z64 .n64 .v64 .sfc family .nes .pkg .gdi .cdi) assign "
-        "an era to a zero-byte file."
+        "a platform to a zero-byte file."
     ),
 }
 __doc__ += "\n".join(f"    {key}: {text}" for key, text in FINDINGS.items()) + "\n"
@@ -64,21 +64,21 @@ class Case:
     build(workdir, filename) creates the sample in an empty *workdir* and
     returns the path passed to detect(): the file called *filename*, or, for a
     directory sample, the directory called *filename*.
-    expect_era is what a correct detector returns (None means "no era");
+    expect_platform is what a correct detector returns (None means "no platform");
     NOT_ASSERTED means only "returns a result without failing".
-    known_wrong marks a case whose current behavior differs from expect_era;
-    it needs finding_ids (keys of FINDINGS) and an asserted era.
+    known_wrong marks a case whose current behavior differs from expect_platform;
+    it needs finding_ids (keys of FINDINGS) and an asserted platform.
     index, when set, writes a hash index and points detect() at it.
     expect_method/expect_authoritative, when set, are the ScanResult.method
     and ScanResult.authoritative the current detector returns (observed, not
-    aspirational). Only for cases with an asserted era that are not
-    known_wrong: a known-wrong row must keep failing for its era alone.
+    aspirational). Only for cases with an asserted platform that are not
+    known_wrong: a known-wrong row must keep failing for its platform alone.
     """
 
     id: str
     build: Builder
     filename: str
-    expect_era: Era | None | _NotAsserted
+    expect_platform: Platform | None | _NotAsserted
     finding_ids: tuple[str, ...] = ()
     known_wrong: bool = False
     index: IndexBuilder | None = None
@@ -90,12 +90,12 @@ class Case:
         return self.expect_method is not None or self.expect_authoritative is not None
 
     def __post_init__(self) -> None:
-        if self.has_tag_expectations and (self.known_wrong or self.expect_era is NOT_ASSERTED):
-            raise ValueError(f"{self.id}: tag expectations need an asserted era and no known_wrong")
+        if self.has_tag_expectations and (self.known_wrong or self.expect_platform is NOT_ASSERTED):
+            raise ValueError(f"{self.id}: tag expectations need an asserted platform and no known_wrong")
         if self.known_wrong and not self.finding_ids:
             raise ValueError(f"{self.id}: known_wrong needs finding_ids")
-        if self.known_wrong and self.expect_era is NOT_ASSERTED:
-            raise ValueError(f"{self.id}: known_wrong needs an asserted era")
+        if self.known_wrong and self.expect_platform is NOT_ASSERTED:
+            raise ValueError(f"{self.id}: known_wrong needs an asserted platform")
         unknown = [f for f in self.finding_ids if f not in FINDINGS]
         if unknown:
             raise ValueError(f"{self.id}: unknown finding ids {unknown}")
@@ -245,12 +245,12 @@ def _hand_written() -> list[Case]:
             sparse_of(ps_cooked(PS2_CNF, "SLUS_200.62"), 4_800_000_000), "ps2_dvd.iso", "ps2",
             expect_method=Method.SYSTEM_CNF, expect_authoritative=True,
         ),
-        # A PlayStation-looking disc with no readable BOOT/BOOT2 key names no era.
+        # A PlayStation-looking disc with no readable BOOT/BOOT2 key names no platform.
         Case(
-            "iso_system_cnf_without_boot_key_no_era", file_of(ps_cooked("VER = 1.00\r\n", "FSTITLE")), "nokey.iso", None,
+            "iso_system_cnf_without_boot_key_no_platform", file_of(ps_cooked("VER = 1.00\r\n", "FSTITLE")), "nokey.iso", None,
         ),
         Case(
-            "iso_serial_label_without_system_cnf_no_era", file_of(plain_iso(volume_id="SLUS_000.01")), "serial.iso", None,
+            "iso_serial_label_without_system_cnf_no_platform", file_of(plain_iso(volume_id="SLUS_000.01")), "serial.iso", None,
         ),
         Case("clonecd_img_ps1_raw", clonecd_img(ps1_bin), "game.img", "ps1", ("F-IMG-SIZE-ONLY",), True),
         # -- PS3 ---------------------------------------------------------------
@@ -373,24 +373,24 @@ def _hand_written() -> list[Case]:
             file_of(chd_image(5, chd.MetaEntry(b"ABCD", b"x\x00"), chd.track_entry(chd.TAG_CHT2)).data), "disc.chd", None,
             expect_method=Method.STRUCTURAL, expect_authoritative=False,
         ),
-        # CD/DVD CHDs are resolved by an exact filename-title match in the candidate eras only.
+        # CD/DVD CHDs are resolved by an exact filename-title match in the candidate platforms only.
         Case(
-            "chd_cht2_title_match_single_era_ps2",
+            "chd_cht2_title_match_single_platform_ps2",
             file_of(chd_image(5, chd.track_entry(chd.TAG_CHT2), logical_bytes=ICO_LOGICAL_BYTES).data), "Ico (USA).chd", "ps2",
             index=lambda d: index.write_index_v1(
                 d / "index.json",
-                [index.entry_for(b"ico-ps2", title="Ico (USA)", era="ps2", platform="Sony - PlayStation 2")],
+                [index.entry_for(b"ico-ps2", title="Ico (USA)", platform="ps2", platform_name="Sony - PlayStation 2")],
             ),
             expect_method=Method.TITLE_MATCH, expect_authoritative=False,
         ),
         Case(
-            "chd_cht2_title_match_two_eras_stays_ambiguous",
+            "chd_cht2_title_match_two_platforms_stays_ambiguous",
             file_of(chd_image(5, chd.track_entry(chd.TAG_CHT2)).data), "Twin (USA).chd", None,
             index=lambda d: index.write_index_v1(
                 d / "index.json",
                 [
-                    index.entry_for(b"twin-ps1", title="Twin (USA)", era="ps1", platform="Sony - PlayStation"),
-                    index.entry_for(b"twin-ps2", title="Twin (USA)", era="ps2", platform="Sony - PlayStation 2"),
+                    index.entry_for(b"twin-ps1", title="Twin (USA)", platform="ps1", platform_name="Sony - PlayStation"),
+                    index.entry_for(b"twin-ps2", title="Twin (USA)", platform="ps2", platform_name="Sony - PlayStation 2"),
                 ],
             ),
             expect_method=Method.STRUCTURAL, expect_authoritative=False,
@@ -399,7 +399,7 @@ def _hand_written() -> list[Case]:
             "chd_cht2_title_match_outside_candidates_ignored",
             file_of(chd_image(5, chd.track_entry(chd.TAG_CHT2)).data), "Halo (USA).chd", None,
             index=lambda d: index.write_index_v1(
-                d / "index.json", [index.entry_for(b"halo-xbox", title="Halo (USA)", era="xbox", platform="Microsoft - Xbox")],
+                d / "index.json", [index.entry_for(b"halo-xbox", title="Halo (USA)", platform="xbox", platform_name="Microsoft - Xbox")],
             ),
             expect_method=Method.STRUCTURAL, expect_authoritative=False,
         ),
@@ -483,7 +483,7 @@ def _hand_written() -> list[Case]:
             "dir_system_cnf_boot", dir_of({"SYSTEM.CNF": PS1_CNF.encode("ascii")}), "ps1_dir", "ps1",
             expect_method=Method.SYSTEM_CNF, expect_authoritative=False,
         ),
-        Case("dir_system_cnf_without_boot_key_no_era", dir_of({"SYSTEM.CNF": b"VER = 1.00\r\n"}), "nokey_dir", None),
+        Case("dir_system_cnf_without_boot_key_no_platform", dir_of({"SYSTEM.CNF": b"VER = 1.00\r\n"}), "nokey_dir", None),
         Case(
             "dir_windows_xp_installer", dir_of({"XPSP": b""}), "xp_dir", "winxp",
             expect_method=Method.DIRECTORY_MARKER, expect_authoritative=False,
@@ -504,16 +504,16 @@ def _hand_written() -> list[Case]:
             expect_method=Method.CHD_HEADER_CLAIM, expect_authoritative=False,
         ),
         Case(
-            "hash_index_hit_without_era_falls_through", file_of(ps1_bin), "game.bin", "ps1",
+            "hash_index_hit_without_platform_falls_through", file_of(ps1_bin), "game.bin", "ps1",
             index=lambda d: index.write_index_v1(
-                d / "index.json", [index.entry_for(ps1_bin, title="Eraless (USA)", era=None)],
+                d / "index.json", [index.entry_for(ps1_bin, title="Eraless (USA)", platform=None)],
             ),
             expect_method=Method.SYSTEM_CNF, expect_authoritative=False,
         ),
         Case(
             "hash_wrong_hash_entry_does_not_override", file_of(ps1_bin), "game.bin", "ps1",
             index=lambda d: index.write_index_v1(
-                d / "index.json", [index.wrong_hash_entry(ps1_bin, title="Other (USA)", era="dreamcast")],
+                d / "index.json", [index.wrong_hash_entry(ps1_bin, title="Other (USA)", platform="dreamcast")],
             ),
             expect_method=Method.SYSTEM_CNF, expect_authoritative=False,
         ),
@@ -547,7 +547,7 @@ def detector_extensions() -> frozenset[str]:
     return frozenset(found)
 
 
-# Zero-byte files for which detect() currently returns an era, from extension
+# Zero-byte files for which detect() currently returns a platform, from extension
 # alone. Observed behavior, listed so that fixing one forces a marker removal.
 _ZERO_BYTE_WRONG: dict[str, str] = {
     ".img": "F-IMG-SIZE-ONLY",
@@ -567,8 +567,8 @@ _ZERO_BYTE_WRONG: dict[str, str] = {
 }
 
 
-# Method observed for the zero-byte files that correctly get no era; any
-# extension not listed here is Method.NONE. Never authoritative (no era).
+# Method observed for the zero-byte files that correctly get no platform; any
+# extension not listed here is Method.NONE. Never authoritative (no platform).
 _ZERO_BYTE_METHOD: dict[str, Method] = {".nds": Method.EXTENSION}
 
 
@@ -594,12 +594,12 @@ def _zero_byte_cases() -> list[Case]:
 # ---------------------------------------------------------------------------
 
 def _truncations(
-    stem: str, ext: str, data: bytes, cuts: list[int], *, era: Era | None, intact_from: int, base_known_wrong: bool = False,
+    stem: str, ext: str, data: bytes, cuts: list[int], *, platform: Platform | None, intact_from: int, base_known_wrong: bool = False,
     method: Method | None = None, authoritative: bool | None = None,
 ) -> list[Case]:
     """One case per cut length in *cuts* (each shorter than *data*).
 
-    The era is asserted only for cuts at or past *intact_from* (every byte the
+    The platform is asserted only for cuts at or past *intact_from* (every byte the
     parser reads is still present) and only when the whole-file case is not
     itself known wrong; every other cut just must not fail. *method* and
     *authoritative* are expected on exactly the asserted cuts.
@@ -608,7 +608,7 @@ def _truncations(
     for cut in sorted({c for c in cuts if 0 <= c < len(data)}):
         asserted = not base_known_wrong and cut >= intact_from
         out.append(Case(
-            f"trunc_{stem}_at_{cut}", file_of(data[:cut]), f"{stem}{ext}", era if asserted else NOT_ASSERTED,
+            f"trunc_{stem}_at_{cut}", file_of(data[:cut]), f"{stem}{ext}", platform if asserted else NOT_ASSERTED,
             expect_method=method if asserted else None,
             expect_authoritative=authoritative if asserted else None,
         ))
@@ -622,44 +622,44 @@ def _truncated_cases() -> list[Case]:
     cnf_end = sectors.user_offset(19, RAW, len(PS1_CNF))
     cases += _truncations(
         "ps1_raw_bin", ".bin", ps1, sectors.iso_boundaries(RAW, image_len=len(ps1)) + [cnf_end - 1, cnf_end],
-        era="ps1", intact_from=cnf_end, method=Method.SYSTEM_CNF, authoritative=False,
+        platform="ps1", intact_from=cnf_end, method=Method.SYSTEM_CNF, authoritative=False,
     )
 
     sfb = ps3_iso()
     cases += _truncations(
-        "ps3_iso", ".iso", sfb, sectors.iso_boundaries("cooked", image_len=len(sfb)), era="ps3", intact_from=19 * 2048,
+        "ps3_iso", ".iso", sfb, sectors.iso_boundaries("cooked", image_len=len(sfb)), platform="ps3", intact_from=19 * 2048,
         method=Method.STRUCTURAL, authoritative=False,
     )
 
     xbe = xdvdfs_image("DEFAULT.XBE")
     cases += _truncations(
-        "xdvdfs_xbe_iso", ".iso", xbe.data, xbe.boundaries() + [xbe.signal_end - 1], era="xbox", intact_from=xbe.structure_end,
+        "xdvdfs_xbe_iso", ".iso", xbe.data, xbe.boundaries() + [xbe.signal_end - 1], platform="xbox", intact_from=xbe.structure_end,
         method=Method.MAGIC, authoritative=False,
     )
 
     gd = chd_image(5, chd.track_entry(chd.TAG_CHGD, track_type="MODE1_RAW"))
     cases += _truncations(
         "chd_v5_chgd", ".chd", gd.data, gd.boundaries() + [gd.meta_header_end(0) - 1],
-        era="dreamcast", intact_from=gd.meta_header_end(0), method=Method.STRUCTURAL, authoritative=False,
+        platform="dreamcast", intact_from=gd.meta_header_end(0), method=Method.STRUCTURAL, authoritative=False,
     )
     v4 = chd_image(4, chd.track_entry(chd.TAG_CHT2))
-    cases += _truncations("chd_v4_cht2", ".chd", v4.data, v4.boundaries(), era=None, intact_from=len(v4.data))
+    cases += _truncations("chd_v4_cht2", ".chd", v4.data, v4.boundaries(), platform=None, intact_from=len(v4.data))
 
     exe = pe.build_pe32(major_os_version=5)
     cases += _truncations(
         "pe32_os5", ".exe", exe, [0, 1, 2, 0x20, 0x3C, 0x40, 0x80, 0x84, 0x98, 0xC0, 0xDF, 0xE0, 0xE1, 0x1FF],
-        era="winxp", intact_from=0x80 + 96, method=Method.PE_HEADER, authoritative=False,
+        platform="winxp", intact_from=0x80 + 96, method=Method.PE_HEADER, authoritative=False,
     )
 
     nes = roms.build_ines()
     cases += _truncations(
-        "ines_bin", ".bin", nes, [0, 1, 2, 3, 4, 8, 15, 16, 17], era="nes", intact_from=4,
+        "ines_bin", ".bin", nes, [0, 1, 2, 3, 4, 8, 15, 16, 17], platform="nes", intact_from=4,
         method=Method.MAGIC, authoritative=True,
     )
 
     n64 = roms.build_n64("z64")
     cases += _truncations(
-        "n64_bin", ".bin", n64, [0, 1, 2, 3, 4, 0x20, 0x3F, 0x40, 0x41], era="n64", intact_from=4,
+        "n64_bin", ".bin", n64, [0, 1, 2, 3, 4, 0x20, 0x3F, 0x40, 0x41], platform="n64", intact_from=4,
         method=Method.MAGIC, authoritative=True,
     )
     return cases

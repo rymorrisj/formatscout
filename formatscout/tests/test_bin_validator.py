@@ -41,7 +41,7 @@ class TestResolveBinCueDispatch:
         result = _resolve(bin_path)
 
         assert result.confidence == 0.3
-        assert result.era is None
+        assert result.platform is None
         assert "no sibling .cue sheet" in result.reason
 
     def test_magic_confirmed_takes_precedence_over_track_type(self, tmp_path: Path):
@@ -56,7 +56,7 @@ class TestResolveBinCueDispatch:
 
         result = _resolve(bin_path)
 
-        assert result.era == "n64"
+        assert result.platform == "n64"
         assert result.confidence == 0.85
         assert "game.cue" in result.reason
 
@@ -69,7 +69,7 @@ class TestResolveBinCueDispatch:
         result = _resolve(bin_path)
 
         assert result.confidence == 0.4
-        assert result.era is None
+        assert result.platform is None
         assert "MODE2/2352" in result.reason
 
     def test_mode1_2352_track_type(self, tmp_path: Path):
@@ -81,7 +81,7 @@ class TestResolveBinCueDispatch:
         result = _resolve(bin_path)
 
         assert result.confidence == 0.35
-        assert result.era is None
+        assert result.platform is None
         assert "MODE1/2352" in result.reason
 
     def test_audio_track_type(self, tmp_path: Path):
@@ -93,7 +93,7 @@ class TestResolveBinCueDispatch:
         result = _resolve(bin_path)
 
         assert result.confidence == 0.2
-        assert result.era is None
+        assert result.platform is None
         assert "AUDIO" in result.reason
 
     def test_unrecognised_non_none_track_type(self, tmp_path: Path):
@@ -105,7 +105,7 @@ class TestResolveBinCueDispatch:
         result = _resolve(bin_path)
 
         assert result.confidence == 0.25
-        assert result.era is None
+        assert result.platform is None
         assert "unrecognised track type" in result.reason
 
     def test_cue_found_but_unparseable(self, tmp_path: Path):
@@ -117,7 +117,7 @@ class TestResolveBinCueDispatch:
         result = _resolve(bin_path)
 
         assert result.confidence == 0.2
-        assert result.era is None
+        assert result.platform is None
         assert "no parseable TRACK declaration" in result.reason
 
 

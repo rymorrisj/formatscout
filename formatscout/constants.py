@@ -25,7 +25,7 @@ ISO_LOGICAL_SECTOR_BYTES = 2048
 
 # The "larger than a single-layer disc image" boundary used by
 # iso_detect._iso_size_fallback()'s size heuristic, which only produces
-# candidate eras, never an era (no Xbox rip rule is based on it any more).
+# candidate platforms, never a platform (no Xbox rip rule is based on it any more).
 # Binary GB (4 GiB).
 #
 # Distinct from the 4.7 GB DVD-5 boundary in iso_detect.detect_from_pvd()
@@ -57,7 +57,7 @@ CD_SIZE_THRESHOLD_BYTES = 800 * 1024 * 1024
 # The 4.7 GB DVD-5 boundary iso_detect._ps_ambiguous_result() (reached from
 # detect_from_pvd()) uses only to order the ps1/ps2 candidates of a
 # PlayStation-shaped PVD with no readable SYSTEM.CNF BOOT/BOOT2 key: past it
-# ps2 is listed first at a higher tier. It never names an era and never
+# ps2 is listed first at a higher tier. It never names a platform and never
 # changes the result's method or candidate set. Deliberately decimal, unlike
 # the binary-GiB DVD_SIZE_THRESHOLD_BYTES above, because optical-disc
 # capacities are quoted that way. Distinct boundary, do not merge with
@@ -66,7 +66,7 @@ DVD5_SIZE_THRESHOLD_BYTES = 4_700_000_000
 
 # Confidence of detector._resolve_container_by_title()'s exact filename-title
 # match for a CHD. It rests on the file name alone, so it stays below the
-# era-bearing results read from the file's own bytes (structural, magic and
+# platform-bearing results read from the file's own bytes (structural, magic and
 # PE results start at 0.65, an uncorroborated md5 hit or CHD header claim is
 # 0.45). Not below an uncorroborated crc32 hit (0.35), which never applies to
 # a CHD.

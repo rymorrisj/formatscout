@@ -548,11 +548,11 @@ def lookup(path: Path, index_path: Path) -> ScanResult | None:
                    authenticate a file or to make an unsafe decision.
 
     Result tags (see _hit()): only a sha1 hit on a non-CHD file is
-    authoritative (and only when the entry has an era). The CHD embedded
+    authoritative (and only when the entry has a platform). The CHD embedded
     rawsha1 is a claim read from a forgeable header and is never checked
     against the hunks; md5 is corroboration only; crc32 is a hint. Both need
     a size match (see weak_entry()). Those three yield status "guess". An
-    entry without an era yields status "unsupported" (detect() falls through
+    entry without a platform yields status "unsupported" (detect() falls through
     on those).
     """
     index, md5_index, crc32_index = load_index(index_path)
@@ -598,22 +598,23 @@ def _hit(
 ) -> ScanResult:
     """ScanResult for an index hit on *entry*.
 
-    era is the entry's own value, unchanged. *proof* says whether this hash
+    platform is the entry's own "era" value and platform_name its "platform"
+    string (the index file keeps its original key names). *proof* says whether this hash
     kind identifies the file (only a sha1 of the file's own bytes) or is a
     claim or hint (CHD header rawsha1, md5, crc32); it makes the result
-    authoritative only when the entry has an era. An era-less entry (e.g. the unmapped "IBM - PC compatible" bucket)
-    names a platform this package does not map to an era: "unsupported".
+    authoritative only when the entry has a platform. An entry without one (such as
+    the unmapped "IBM - PC compatible" bucket) is "unsupported".
     """
-    era = entry.get("era")
-    authoritative = proof and era is not None
-    if era is None:
+    platform = entry.get("era")
+    authoritative = proof and platform is not None
+    if platform is None:
         status = Status.UNSUPPORTED
     else:
         status = Status.IDENTIFIED if authoritative else Status.GUESS
     return ScanResult(
         title=entry.get("title"),
-        platform=entry.get("platform"),
-        era=era,
+        platform_name=entry.get("platform"),
+        platform=platform,
         confidence=confidence,
         reason=reason,
         status=status,
@@ -798,7 +799,7 @@ def _left_in_place(exc: Exception, path: Path) -> IndexIntegrityError:
     return IndexIntegrityError(
         f"{exc}; {path} has no download record so it is treated as user-supplied and was "
         "left in place. The default location only accepts the pinned index: delete the file "
-        "and retry to download it, or move it and set FORMATSCOUT_INDEX_PATH or index_path="
+        "and retry to download it, or move it and point FORMATSCOUT_INDEX_PATH or index_path at it"
     )
 
 

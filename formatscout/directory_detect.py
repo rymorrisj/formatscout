@@ -21,7 +21,7 @@ def detect_directory(path: Path) -> ScanResult:
     pointer) are carried onto the heuristic result rather than dropped.
     """
     result = _detect_from_autorun(path)
-    if result.era is not None:
+    if result.platform is not None:
         return result
     fallback = _detect_from_directory(path)
     fallback.warnings.extend(result.warnings)
@@ -59,7 +59,7 @@ def _detect_from_autorun(root: Path) -> ScanResult:
         return _detect_from_pe(resolution.path)
     except Exception as exc:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason=f"autorun detection error: {exc}",
             status=Status.ERROR, method=Method.NONE,
         )
@@ -89,31 +89,31 @@ def _detect_from_pe(exe_path: Path) -> ScanResult:
         with exe_path.open("rb") as fh:
             header = fh.read(4096)
 
-        era, confidence, branch, major_os = _classify_pe_header(header)
+        platform, confidence, branch, major_os = _classify_pe_header(header)
 
         if branch == "too_short_mz":
             return ScanResult(
-                title=None, platform=None, era=era, confidence=confidence,
+                title=None, platform_name=None, platform=platform, confidence=confidence,
                 reason="AUTORUN.INF points to MZ-only (DOS) executable",
                 method=Method.PE_HEADER, authoritative=False, evidence=("autorun_exe", "mz_too_short_for_pe"),
             )
         if branch == "no_pe_signature":
             return ScanResult(
-                title=None, platform=None, era=era, confidence=confidence,
+                title=None, platform_name=None, platform=platform, confidence=confidence,
                 reason="AUTORUN.INF exe has MZ header but no PE signature, likely DOS",
                 method=Method.PE_HEADER, authoritative=False, evidence=("autorun_exe", "mz_no_pe_signature"),
             )
-        if branch == "era_match":
-            label = "(Windows NT 5+)" if era == "winxp" else "(Windows 9x era)"
+        if branch == "platform_match":
+            label = "(Windows NT 5+)" if platform == "winxp" else "(Windows 9x era)"
             return ScanResult(
-                title=None, platform=None, era=era, confidence=confidence,
+                title=None, platform_name=None, platform=platform, confidence=confidence,
                 reason=f"PE MajorOperatingSystemVersion={major_os} {label}",
                 method=Method.PE_HEADER, authoritative=False, evidence=("autorun_exe", "pe_major_os_version"),
             )
         return null_scan_result()
     except Exception as exc:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason=f"PE parse error: {exc}",
             status=Status.ERROR, method=Method.NONE,
         )
@@ -124,7 +124,7 @@ def _detect_from_directory(root: Path) -> ScanResult:
         entries = {e.name.upper() for e in root.iterdir()}
     except OSError:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason="cannot list directory",
             status=Status.ERROR, method=Method.NONE,
         )
@@ -133,25 +133,25 @@ def _detect_from_directory(root: Path) -> ScanResult:
     # marker filename is a stronger signal than the keyword/marker checks below.
     if "PS3_DISC.SFB" in entries:
         return ScanResult(
-            title=None, platform=None, era="ps3", confidence=0.9,
+            title=None, platform_name=None, platform="ps3", confidence=0.9,
             reason="directory contains PS3_DISC.SFB, PS3 disc image",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_ps3_disc_sfb",),
         )
     if "XPSP" in entries or "I386" in entries:
         return ScanResult(
-            title=None, platform=None, era="winxp", confidence=0.6,
+            title=None, platform_name=None, platform="winxp", confidence=0.6,
             reason="directory contains Windows XP installer structure (XPSP or I386)",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_winxp_installer",),
         )
     if "WIN98" in entries or ("AUTOEXEC.BAT" in entries and "SYSTEM.DAT" in entries):
         return ScanResult(
-            title=None, platform=None, era="win98", confidence=0.6,
+            title=None, platform_name=None, platform="win98", confidence=0.6,
             reason="directory contains Win98 marker files",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_win98_markers",),
         )
     if "WIN95" in entries or ("SETUP.EXE" in entries and "WIN.COM" in entries):
         return ScanResult(
-            title=None, platform=None, era="win95", confidence=0.6,
+            title=None, platform_name=None, platform="win95", confidence=0.6,
             reason="directory contains Win95 marker files",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_win95_markers",),
         )
@@ -161,7 +161,7 @@ def _detect_from_directory(root: Path) -> ScanResult:
             None,
         )
         # A SYSTEM.CNF that is unreadable, or readable but has no BOOT or
-        # BOOT2 key (empty, garbage), names no era (strict key rule, see
+        # BOOT2 key (empty, garbage), names no platform (strict key rule, see
         # magic_detect.classify_system_cnf). Its presence still narrows the
         # answer to PS1 or PS2.
         unread_candidates = tuple(
@@ -169,26 +169,26 @@ def _detect_from_directory(root: Path) -> ScanResult:
         )
         if cnf_path is not None:
             from .magic.magic_detect import resolve_ps_generation_from_file
-            era = resolve_ps_generation_from_file(cnf_path)
-            if era not in ("ps1", "ps2"):
+            platform = resolve_ps_generation_from_file(cnf_path)
+            if platform not in ("ps1", "ps2"):
                 return ScanResult(
-                    title=None, platform=None, era=None, confidence=0.4,
+                    title=None, platform_name=None, platform=None, confidence=0.4,
                     reason="directory contains SYSTEM.CNF but no BOOT or BOOT2 key could be read to confirm PS1 vs PS2",
                     warnings=["SYSTEM.CNF present but has no readable BOOT/BOOT2 key, select PS1 or PS2 manually"],
                     status=Status.AMBIGUOUS, method=Method.SYSTEM_CNF,
                     evidence=("dir_system_cnf_unreadable",), candidates=unread_candidates,
                 )
-            boot_key = "BOOT2" if era == "ps2" else "BOOT"
+            boot_key = "BOOT2" if platform == "ps2" else "BOOT"
             return ScanResult(
-                title=None, platform=None, era=era, confidence=0.8,
-                reason=f"directory SYSTEM.CNF {boot_key} key indicates {era.upper()}",
+                title=None, platform_name=None, platform=platform, confidence=0.8,
+                reason=f"directory SYSTEM.CNF {boot_key} key indicates {platform.upper()}",
                 # Not authoritative: a loose SYSTEM.CNF in a folder is not tied
                 # to a disc filesystem, any extracted tree or hand-made folder
                 # can carry one. The key itself is matched strictly.
                 method=Method.SYSTEM_CNF, authoritative=False, evidence=("dir_system_cnf",),
             )
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.4,
+            title=None, platform_name=None, platform=None, confidence=0.4,
             reason="directory contains SYSTEM.CNF but file could not be read to confirm generation",
             warnings=["SYSTEM.CNF present but unreadable, select PS1 or PS2 manually"],
             status=Status.AMBIGUOUS, method=Method.SYSTEM_CNF,
@@ -196,7 +196,7 @@ def _detect_from_directory(root: Path) -> ScanResult:
         )
     if "INSTALL.BAT" in entries or "INSTALL.COM" in entries:
         return ScanResult(
-            title=None, platform=None, era="dos", confidence=0.55,
+            title=None, platform_name=None, platform="dos", confidence=0.55,
             reason="directory contains INSTALL.BAT or INSTALL.COM at root",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_dos_install_script",),
         )
@@ -220,26 +220,26 @@ def _detect_from_directory(root: Path) -> ScanResult:
     if _DOS_TOOLS.intersection(depth2_names):
         matched = next(iter(_DOS_TOOLS.intersection(depth2_names)))
         return ScanResult(
-            title=None, platform=None, era="dos", confidence=0.6,
+            title=None, platform_name=None, platform="dos", confidence=0.6,
             reason=f"directory contains DOS decompression tool {matched}",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_dos_tool",),
         )
     if any(n.endswith(".WAD") for n in depth2_names):
         return ScanResult(
-            title=None, platform=None, era="dos", confidence=0.55,
+            title=None, platform_name=None, platform="dos", confidence=0.55,
             reason="directory contains .WAD file (DOS game data)",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_wad_file",),
         )
     root_exts_all = {Path(e).suffix.lower() for e in entries}
     if root_exts_all.intersection({".1", ".2", ".3"}) and ".dat" in root_exts_all:
         return ScanResult(
-            title=None, platform=None, era="dos", confidence=0.55,
+            title=None, platform_name=None, platform="dos", confidence=0.55,
             reason="directory contains split archive files (.1/.2/.3) with .DAT, DOS installer",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_split_archive",),
         )
     if any(e.endswith(".BAT") for e in entries) and not entries.intersection(_WINDOWS_MARKERS):
         return ScanResult(
-            title=None, platform=None, era="dos", confidence=0.5,
+            title=None, platform_name=None, platform="dos", confidence=0.5,
             reason="directory contains .BAT file at root with no Windows indicators",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_root_bat",),
         )
@@ -247,13 +247,13 @@ def _detect_from_directory(root: Path) -> ScanResult:
     dos_only = root_exts.issubset({".exe", ".com", ".bat", ".cfg", ".txt", ".ini", ""})
     if root_exts and dos_only and not entries.intersection(_WINDOWS_MARKERS):
         return ScanResult(
-            title=None, platform=None, era="dos", confidence=0.5,
+            title=None, platform_name=None, platform="dos", confidence=0.5,
             reason="directory contains only DOS-era executables with no Windows folders",
             method=Method.DIRECTORY_MARKER, authoritative=False, evidence=("dir_dos_only_extensions",),
         )
 
     return ScanResult(
-        title=None, platform=None, era=None, confidence=0.0,
+        title=None, platform_name=None, platform=None, confidence=0.0,
         reason="no signal found",
         status=Status.NO_SIGNAL, method=Method.NONE,
     )

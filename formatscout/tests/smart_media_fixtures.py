@@ -101,7 +101,7 @@ UNINDEXED_CONTENT = b"FORMATSCOUT_SYNTHETIC_UNINDEXED_FILE_NO_HASH_MATCH"
 CHD_EMBEDDED_SHA1 = _synthetic_sha1("chd-embedded-rawsha1")
 CAUTION_ENTRY_SHA1 = _synthetic_sha1("caution-entry-own-sha1")
 TITLE_MATCH_ENTRY_SHA1 = _synthetic_sha1("title-match-entry-own-sha1")
-ERA_NONE_TRAP_SHA1 = _synthetic_sha1("era-none-trap-entry-own-sha1")
+PLATFORM_NONE_TRAP_SHA1 = _synthetic_sha1("platform-none-trap-entry-own-sha1")
 
 TITLE_MATCH_INDEXED_TITLE = "Final Fantasy VII (USA)"
 # ratio (SequenceMatcher, normalized) vs TITLE_MATCH_INDEXED_TITLE == 0.8750, above 0.80.
@@ -109,7 +109,7 @@ TITLE_QUERY_ABOVE_THRESHOLD = "Final Fantasy 7"
 # ratio vs TITLE_MATCH_INDEXED_TITLE == 0.6471, below 0.80.
 TITLE_QUERY_BELOW_THRESHOLD = "Fantasy Final VII"
 
-ERA_NONE_TRAP_TITLE = "Untracked PC Game (USA)"
+PLATFORM_NONE_TRAP_TITLE = "Untracked PC Game (USA)"
 
 
 def build_synthetic_index() -> dict[str, dict]:
@@ -126,16 +126,16 @@ def build_synthetic_index() -> dict[str, dict]:
       3. CHD-style, keyed by embedded rawsha1 rather than any file's real
          on-disk hash (chdman wraps/compresses, so a .chd's raw file hash
          never equals the original dump's hash, see chd_validator.py).
-      4. title-match entry (era=ps1), used by both the above- and
+      4. title-match entry (platform=ps1), used by both the above- and
          below-threshold fuzzy_title_match tests.
-      5. era=None trap, a title that fuzzy-matches trivially (it's the
-         exact indexed string) but carries no era. Used to prove classify()
+      5. platform=None trap, a title that fuzzy-matches trivially (it's the
+         exact indexed string) but carries no platform. Used to prove classify()
          never turns this into a false "mismatch": fuzzy_title_match()
-         fails closed on era=None rather than searching every era=None
+         fails closed on platform=None rather than searching every platform=None
          record, a real, large bucket in production (e.g. the unmapped
          "IBM - PC compatible" DAT, see README's Current coverage state).
          If that guard were ever removed, this exact shape (matching title,
-         no era) is what would start producing a false "mismatch".
+         no platform) is what would start producing a false "mismatch".
     """
     verified_hashes = hashes_for(VERIFIED_CONTENT)
     caution_md5_hashes = hashes_for(CAUTION_MD5_CONTENT)
@@ -169,8 +169,8 @@ def build_synthetic_index() -> dict[str, dict]:
             "era": "ps1",
             "source": "synthetic-fixture",
         },
-        ERA_NONE_TRAP_SHA1: {
-            "title": ERA_NONE_TRAP_TITLE,
+        PLATFORM_NONE_TRAP_SHA1: {
+            "title": PLATFORM_NONE_TRAP_TITLE,
             "platform": None,
             "era": None,
             "source": "synthetic-fixture",
