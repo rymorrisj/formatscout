@@ -2,12 +2,14 @@
 
 from pathlib import Path
 
+import pytest
+
 from formatscout.tests import smart_media_fixtures as fx
 
 
-def _classify(path: Path, title: str, era: str | None, **kwargs):
+def _classify(path: Path, title: str, platform: str | None, **kwargs):
     from formatscout.classify import classify
-    return classify(path, title, era, **kwargs)
+    return classify(path, title, platform, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -22,7 +24,7 @@ class TestDispatchStates:
         game_file = tmp_path / "game.bin"
         game_file.write_bytes(fx.VERIFIED_CONTENT)
 
-        result = _classify(game_file, title="irrelevant for this tier", era="ps1")
+        result = _classify(game_file, title="irrelevant for this tier", platform="ps1")
 
         assert result.status == "verified"
         assert result.computed_sha1 == fx.hashes_for(fx.VERIFIED_CONTENT)["sha1"]
@@ -36,7 +38,7 @@ class TestDispatchStates:
         game_file = tmp_path / "game.bin"
         game_file.write_bytes(fx.CAUTION_MD5_CONTENT)
 
-        result = _classify(game_file, title="no title match either", era="ps1")
+        result = _classify(game_file, title="no title match either", platform="ps1")
 
         assert result.status == "caution"
         assert result.computed_sha1 == fx.hashes_for(fx.CAUTION_MD5_CONTENT)["sha1"]
@@ -49,7 +51,7 @@ class TestDispatchStates:
         game_file = tmp_path / "game.bin"
         game_file.write_bytes(fx.CAUTION_CRC32_CONTENT)
 
-        result = _classify(game_file, title="no title match either", era="ps1")
+        result = _classify(game_file, title="no title match either", platform="ps1")
 
         assert result.status == "caution"
         assert result.computed_sha1 == fx.hashes_for(fx.CAUTION_CRC32_CONTENT)["sha1"]
@@ -62,7 +64,7 @@ class TestDispatchStates:
         game_file = tmp_path / "game.bin"
         game_file.write_bytes(fx.UNINDEXED_CONTENT)
 
-        result = _classify(game_file, title=fx.TITLE_QUERY_ABOVE_THRESHOLD, era="ps1")
+        result = _classify(game_file, title=fx.TITLE_QUERY_ABOVE_THRESHOLD, platform="ps1")
 
         assert result.status == "mismatch"
         assert result.matched_title == fx.TITLE_MATCH_INDEXED_TITLE
@@ -81,7 +83,7 @@ class TestDispatchStates:
         game_file = tmp_path / "game.bin"
         game_file.write_bytes(fx.UNINDEXED_CONTENT)
 
-        result = _classify(game_file, title=fx.TITLE_QUERY_BELOW_THRESHOLD, era="ps1")
+        result = _classify(game_file, title=fx.TITLE_QUERY_BELOW_THRESHOLD, platform="ps1")
 
         assert result.status == "not_in_index"
         assert result.matched_title is None
@@ -93,17 +95,62 @@ class TestDispatchStates:
 
         missing_file = tmp_path / "does_not_exist.bin"
 
-        result = _classify(missing_file, title="doesn't matter", era="ps1")
+        result = _classify(missing_file, title="doesn't matter", platform="ps1")
 
         assert result.status == "unchecked"
         assert result.computed_sha1 is None
+
+
+class TestWeakHashScope:
+    """An md5 or crc32 match counts only with a matching recorded size and in
+    the supplied platform, and never reads as verified."""
+
+    @pytest.mark.parametrize("content", [fx.CAUTION_MD5_CONTENT, fx.CAUTION_CRC32_CONTENT])
+    @pytest.mark.parametrize("size, platform", [(None, "ps1"), (41, "ps1"), (40, "ps2"), (40, None)])
+    def test_out_of_scope_hit_is_ignored(self, tmp_path: Path, content: bytes, size, platform):
+        import json
+        raw = fx.build_synthetic_index()
+        raw[fx.CAUTION_ENTRY_SHA1]["size"] = size
+        index_path = tmp_path / "index.json"
+        index_path.write_text(json.dumps(raw), encoding="utf-8")
+        game_file = tmp_path / "game.bin"
+        game_file.write_bytes(content)
+
+        from formatscout.classify import classify
+        result = classify(game_file, "no title match either", platform, index_path=index_path)
+
+        assert (result.status, result.hash_kind) == ("not_in_index", None)
 
 
 # ---------------------------------------------------------------------------
 # is_chd carve-out, md5/crc32 tiers must be skipped entirely for .chd
 # ---------------------------------------------------------------------------
 
+def _tagged_chd(tag: str | None, rawsha1: str) -> bytes:
+    from formatscout.tests.builders.chd import MetaEntry, build_chd
+    metadata = (MetaEntry(tag.encode("ascii"), b"\x00"),) if tag else ()
+    return build_chd(metadata=metadata, rawsha1=bytes.fromhex(rawsha1)).data
+
+
 class TestChdCarveOut:
+    @pytest.mark.parametrize("version", [1, 3, 4, 6])
+    def test_unsupported_version_is_unchecked_even_when_the_title_matches(self, tmp_path: Path, monkeypatch, version):
+        """The v5 rawsha1 offset holds an indexed hash and the title matches:
+        neither may turn into a caution, verified or mismatch."""
+        import struct
+        fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
+        data = bytearray(fx.build_synthetic_chd(fx.CHD_EMBEDDED_SHA1))
+        struct.pack_into(">I", data, 12, version)
+        chd_file = tmp_path / "game.chd"
+        chd_file.write_bytes(data)
+
+        result = _classify(chd_file, title=fx.TITLE_QUERY_ABOVE_THRESHOLD, platform="ps1")
+
+        assert result.status == "unchecked"
+        assert [issue.code for issue in result.issues] == ["CHD_VERSION_UNSUPPORTED"]
+        assert result.computed_sha1 == fx.hashes_for(bytes(data))["sha1"]
+        assert (result.hash_kind, result.matched_title) == (None, None)
+
     def test_caution_via_embedded_rawsha1_claim(self, tmp_path: Path, monkeypatch):
         index_path = fx.write_synthetic_index(tmp_path)
         fx.patch_classify_index(monkeypatch, index_path)
@@ -111,7 +158,7 @@ class TestChdCarveOut:
         chd_file = tmp_path / "game.chd"
         chd_file.write_bytes(fx.build_synthetic_chd(fx.CHD_EMBEDDED_SHA1))
 
-        result = _classify(chd_file, title="irrelevant for this tier", era="dreamcast")
+        result = _classify(chd_file, title="irrelevant for this tier", platform="dreamcast")
 
         # A header rawsha1 is an unchecked claim: caution, never verified.
         assert result.status == "caution"
@@ -140,27 +187,49 @@ class TestChdCarveOut:
         # the assertion below on result.status would catch it.
         assert fx.hashes_for(fx.CAUTION_MD5_CONTENT)["md5"] == fx.build_synthetic_index()[fx.CAUTION_ENTRY_SHA1]["md5"]
 
-        result = _classify(chd_file, title="no title match either", era="ps1")
+        result = _classify(chd_file, title="no title match either", platform="ps1")
 
-        assert result.status != "caution"
-        assert result.status == "not_in_index"
+        assert result.status == "unchecked"
+        assert [issue.code for issue in result.issues] == ["CHD_RAWSHA1_MISSING"]
+
+    @pytest.mark.parametrize("tag", ["CHCD", "CHTR", "CHT2", "CHGD", "CHGT"])
+    @pytest.mark.parametrize("indexed", [True, False])
+    def test_cd_and_gd_images_are_never_compared(self, tmp_path: Path, monkeypatch, tag: str, indexed: bool):
+        """The title matches, and once the header hash is even indexed: still unchecked."""
+        fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
+        chd_file = tmp_path / "game.chd"
+        chd_file.write_bytes(_tagged_chd(tag, fx.CHD_EMBEDDED_SHA1 if indexed else "ab" * 20))
+
+        result = _classify(chd_file, title=fx.TITLE_QUERY_ABOVE_THRESHOLD, platform="ps1")
+
+        assert (result.status, result.hash_kind, result.matched_title) == ("unchecked", None, None)
+        assert [issue.code for issue in result.issues] == ["CHD_NOT_COMPARABLE"]
+
+    @pytest.mark.parametrize("tag, status", [("DVD ", "mismatch"), (None, "unchecked")])
+    def test_only_a_dvd_image_can_mismatch(self, tmp_path: Path, monkeypatch, tag: str | None, status: str):
+        """A DVD image holds the plain ISO bytes, so its header hash is comparable."""
+        fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
+        chd_file = tmp_path / "game.chd"
+        chd_file.write_bytes(_tagged_chd(tag, "ab" * 20))
+
+        assert _classify(chd_file, title=fx.TITLE_QUERY_ABOVE_THRESHOLD, platform="ps1").status == status
 
 
 # ---------------------------------------------------------------------------
-# "mismatch must never fire falsely" guarantee, era=None fail-closed
+# "mismatch must never fire falsely" guarantee, platform=None fail-closed
 # ---------------------------------------------------------------------------
 
 class TestMismatchNeverFiresFalsely:
-    def test_era_none_never_produces_mismatch_even_on_exact_title(self, tmp_path: Path, monkeypatch):
-        """era=None with a title that is an *exact* match for an indexed
-        title (ERA_NONE_TRAP_TITLE / era=None entry, see fixtures module).
+    def test_platform_none_never_produces_mismatch_even_on_exact_title(self, tmp_path: Path, monkeypatch):
+        """platform=None with a title that is an *exact* match for an indexed
+        title (PLATFORM_NONE_TRAP_TITLE / platform=None entry, see fixtures module).
         classify() must fail closed to not_in_index here, not mismatch.
 
         This is the specific input shape that would start producing a false
-        "mismatch" if fuzzy_title_match()'s `if not title or not era: return
-        None` guard were ever removed: a None era would then only filter
-        hash_index entries down to other era=None records instead of being
-        rejected outright, and era=None is a large real bucket in
+        "mismatch" if fuzzy_title_match()'s `if not title or not platform: return
+        None` guard were ever removed: a None platform would then only filter
+        hash_index entries down to other platform=None records instead of being
+        rejected outright, and platform=None is a large real bucket in
         production (e.g. the unmapped "IBM - PC compatible" DAT, see the
         package README's Current coverage state section), not a rare edge.
         """
@@ -170,23 +239,23 @@ class TestMismatchNeverFiresFalsely:
         game_file = tmp_path / "game.bin"
         game_file.write_bytes(fx.UNINDEXED_CONTENT)
 
-        result = _classify(game_file, title=fx.ERA_NONE_TRAP_TITLE, era=None)
+        result = _classify(game_file, title=fx.PLATFORM_NONE_TRAP_TITLE, platform=None)
 
         assert result.status == "not_in_index"
         assert result.matched_title is None
 
 
 # ---------------------------------------------------------------------------
-# Cross-era title fallback: WRONG_ERA, numeric tokens, ties
+# Cross-platform title fallback: WRONG_PLATFORM, numeric tokens, ties
 # ---------------------------------------------------------------------------
 
 def _title_index(tmp_path: Path, titles: list[tuple[str, str]]) -> Path:
-    """Index of (title, era) entries keyed by unrelated sha1s, so only the
+    """Index of (title, platform) entries keyed by unrelated sha1s, so only the
     title fallback can match."""
     from formatscout.tests.builders import index as index_builder
     entries = [
-        index_builder.IndexEntry(f"{n:040x}", title, era, "Synthetic Platform")
-        for n, (title, era) in enumerate(titles, start=1)
+        index_builder.IndexEntry(f"{n:040x}", title, platform, "Synthetic Platform")
+        for n, (title, platform) in enumerate(titles, start=1)
     ]
     index_dir = tmp_path / "idx"
     index_dir.mkdir()
@@ -200,86 +269,86 @@ def _unindexed_file(tmp_path: Path) -> Path:
 
 
 class TestCrossEraTitleMatch:
-    def test_best_match_outside_supplied_era_reports_wrong_era(self, tmp_path: Path, monkeypatch):
+    def test_best_match_outside_supplied_platform_reports_wrong_platform(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
 
-        result = _classify(_unindexed_file(tmp_path), title=fx.TITLE_QUERY_ABOVE_THRESHOLD, era="ps2")
+        result = _classify(_unindexed_file(tmp_path), title=fx.TITLE_QUERY_ABOVE_THRESHOLD, platform="ps2")
 
         assert result.status == "mismatch"
         assert result.matched_title == fx.TITLE_MATCH_INDEXED_TITLE
-        assert result.matched_era == "ps1"
-        assert [issue.code for issue in result.issues] == ["WRONG_ERA"]
+        assert result.matched_platform == "ps1"
+        assert [issue.code for issue in result.issues] == ["WRONG_PLATFORM"]
 
-    def test_best_match_inside_supplied_era_has_no_wrong_era(self, tmp_path: Path, monkeypatch):
+    def test_best_match_inside_supplied_platform_has_no_wrong_platform(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
 
-        result = _classify(_unindexed_file(tmp_path), title=fx.TITLE_QUERY_ABOVE_THRESHOLD, era="ps1")
+        result = _classify(_unindexed_file(tmp_path), title=fx.TITLE_QUERY_ABOVE_THRESHOLD, platform="ps1")
 
-        assert (result.status, result.matched_era, result.issues) == ("mismatch", "ps1", ())
+        assert (result.status, result.matched_platform, result.issues) == ("mismatch", "ps1", ())
 
-    def test_tie_at_the_top_prefers_the_supplied_era(self, tmp_path: Path, monkeypatch):
+    def test_tie_at_the_top_prefers_the_supplied_platform(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(
             monkeypatch, _title_index(tmp_path, [("Same Game (USA)", "ps1"), ("Same Game (Europe)", "ps2")]),
         )
 
-        result = _classify(_unindexed_file(tmp_path), title="Same Game", era="ps2")
+        result = _classify(_unindexed_file(tmp_path), title="Same Game", platform="ps2")
 
-        assert (result.status, result.matched_era, result.matched_title) == ("mismatch", "ps2", "Same Game (Europe)")
+        assert (result.status, result.matched_platform, result.matched_title) == ("mismatch", "ps2", "Same Game (Europe)")
         assert result.issues == ()
 
-    def test_exact_supplied_era_match_survives_five_other_era_variants(self, tmp_path: Path, monkeypatch):
+    def test_exact_supplied_platform_match_survives_five_other_platform_variants(self, tmp_path: Path, monkeypatch):
         from formatscout.hashing.title_match import fuzzy_title_match
         regions = ("USA", "Europe", "Japan", "Korea", "Asia")
         index_path = _title_index(
             tmp_path, [(f"Same Game ({region})", "ps1") for region in regions] + [("Same Game (Brazil)", "ps2")],
         )
         fx.patch_classify_index(monkeypatch, index_path)
-        # Premise: a single cross-era top-5 is filled by the earlier ps1 ties.
-        assert {m.era for m in fuzzy_title_match("Same Game", index_path=index_path, limit=5)} == {"ps1"}
+        # Premise: a single cross-platform top-5 is filled by the earlier ps1 ties.
+        assert {m.platform for m in fuzzy_title_match("Same Game", index_path=index_path, limit=5)} == {"ps1"}
 
-        result = _classify(_unindexed_file(tmp_path), title="Same Game", era="ps2")
+        result = _classify(_unindexed_file(tmp_path), title="Same Game", platform="ps2")
 
-        assert (result.status, result.matched_era, result.matched_title) == ("mismatch", "ps2", "Same Game (Brazil)")
+        assert (result.status, result.matched_platform, result.matched_title) == ("mismatch", "ps2", "Same Game (Brazil)")
         assert result.similarity == 1.0
         assert result.issues == ()
 
-    def test_supplied_era_match_above_threshold_wins_over_a_better_other_era(self, tmp_path: Path, monkeypatch):
+    def test_supplied_platform_match_above_threshold_wins_over_a_better_other_platform(self, tmp_path: Path, monkeypatch):
         # ratio("same game", "same gamer") == 18/19 ~ 0.947, above 0.80 but below ps1's 1.0.
         fx.patch_classify_index(
             monkeypatch, _title_index(tmp_path, [("Same Game (USA)", "ps1"), ("Same Gamer (USA)", "ps2")]),
         )
 
-        result = _classify(_unindexed_file(tmp_path), title="Same Game", era="ps2")
+        result = _classify(_unindexed_file(tmp_path), title="Same Game", platform="ps2")
 
-        assert (result.status, result.matched_era, result.matched_title) == ("mismatch", "ps2", "Same Gamer (USA)")
+        assert (result.status, result.matched_platform, result.matched_title) == ("mismatch", "ps2", "Same Gamer (USA)")
         assert result.similarity is not None and 0.80 <= result.similarity < 1.0
         assert result.issues == ()
 
-    def test_wrong_era_only_when_supplied_era_is_below_threshold(self, tmp_path: Path, monkeypatch):
+    def test_wrong_platform_only_when_supplied_platform_is_below_threshold(self, tmp_path: Path, monkeypatch):
         # ratio("same game", "same game collection") == 18/29 ~ 0.62, below 0.80.
         fx.patch_classify_index(
             monkeypatch, _title_index(tmp_path, [("Same Game (USA)", "ps1"), ("Same Game Collection (USA)", "ps2")]),
         )
 
-        result = _classify(_unindexed_file(tmp_path), title="Same Game", era="ps2")
+        result = _classify(_unindexed_file(tmp_path), title="Same Game", platform="ps2")
 
-        assert (result.status, result.matched_era, result.matched_title) == ("mismatch", "ps1", "Same Game (USA)")
-        assert [issue.code for issue in result.issues] == ["WRONG_ERA"]
+        assert (result.status, result.matched_platform, result.matched_title) == ("mismatch", "ps1", "Same Game (USA)")
+        assert [issue.code for issue in result.issues] == ["WRONG_PLATFORM"]
 
-    def test_no_wrong_era_when_no_era_matches(self, tmp_path: Path, monkeypatch):
+    def test_no_wrong_platform_when_no_platform_matches(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(
             monkeypatch, _title_index(tmp_path, [("Other Thing (USA)", "ps1"), ("Same Game Collection (USA)", "ps2")]),
         )
 
-        result = _classify(_unindexed_file(tmp_path), title="Same Game", era="ps2")
+        result = _classify(_unindexed_file(tmp_path), title="Same Game", platform="ps2")
 
-        assert (result.status, result.matched_era, result.issues) == ("not_in_index", None, ())
+        assert (result.status, result.matched_platform, result.issues) == ("not_in_index", None, ())
 
     def test_sequel_number_must_be_equal(self, tmp_path: Path, monkeypatch):
         # ratio("tekken 2", "tekken 3") == 0.875 would clear 0.80 without the numeric rule.
         fx.patch_classify_index(monkeypatch, _title_index(tmp_path, [("Tekken 2 (USA)", "ps1")]))
 
-        result = _classify(_unindexed_file(tmp_path), title="Tekken 3", era="ps1")
+        result = _classify(_unindexed_file(tmp_path), title="Tekken 3", platform="ps1")
 
         assert result.status == "not_in_index"
 
@@ -287,13 +356,13 @@ class TestCrossEraTitleMatch:
         fx.patch_classify_index(monkeypatch, _title_index(tmp_path, [("Tekken III (USA)", "ps1")]))
 
         # ratio("tekken iii", "tekken 3") == 14/18 ~ 0.778, so a lower threshold.
-        result = _classify(_unindexed_file(tmp_path), title="Tekken 3", era="ps1", threshold=0.75)
+        result = _classify(_unindexed_file(tmp_path), title="Tekken 3", platform="ps1", threshold=0.75)
 
         assert (result.status, result.matched_title) == ("mismatch", "Tekken III (USA)")
 
-    def test_era_none_still_skips_the_cross_era_search(self, tmp_path: Path, monkeypatch):
+    def test_platform_none_still_skips_the_cross_platform_search(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
 
-        result = _classify(_unindexed_file(tmp_path), title=fx.TITLE_MATCH_INDEXED_TITLE, era=None)
+        result = _classify(_unindexed_file(tmp_path), title=fx.TITLE_MATCH_INDEXED_TITLE, platform=None)
 
         assert result.status == "not_in_index"

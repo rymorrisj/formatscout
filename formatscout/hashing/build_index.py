@@ -10,7 +10,6 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Callable
 
 from ..index_errors import IndexUnavailable
 from ..index_path import INDEX_PATH_ENV, resolve_index_path
@@ -26,12 +25,14 @@ def _load_existing(output_path: Path) -> dict:
     if not output_path.exists():
         return {}
     with output_path.open("r", encoding="utf-8") as fh:
-        return json.load(fh)
+        index = json.load(fh)
+    if any("era" in entry for entry in index.values()):
+        logger.error("%s uses the index format from before 1.0, run again with the rebuild option", output_path)
+        sys.exit(1)
+    return index
 
 
-def _write_index_atomically(
-    index: dict, output_path: Path, *, before_replace: Callable[[], None] | None = None,
-) -> None:
+def _write_index_atomically(index: dict, output_path: Path) -> None:
     """Serialise *index* to a sibling temp file, then os.replace() it into place.
 
     - A crash or full disk during a direct write would leave the index
@@ -41,9 +42,6 @@ def _write_index_atomically(
       the old complete index or the new one.
     - The temp file goes in the destination directory so the rename
       cannot cross a filesystem boundary.
-    - *before_replace*, if given, runs after the temp file is complete and
-      just before the rename. An exception from it aborts the write and
-      leaves the destination untouched.
     """
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
@@ -51,33 +49,20 @@ def _write_index_atomically(
     )
     tmp_path = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(index, fh, indent=2, ensure_ascii=False)
             fh.flush()
             os.fsync(fh.fileno())
-        if before_replace is not None:
-            before_replace()
         os.replace(tmp_path, output_path)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
 
 
-def _remove_stale_sidecar(output_path: Path) -> None:
-    """Delete the provenance sidecar next to the cache index before it is
-    overwritten, so the index built here is not later judged a modified
-    managed download and quarantined. Removed before the rename, not after:
-    a reader between the two then sees an unrecorded (user-supplied) file
-    rather than a changed one with a stale record. Only called for the cache
-    path; a sidecar next to any other output is not ours to touch."""
-    hash_lookup._sidecar_path(output_path).unlink(missing_ok=True)
-
-
 def _is_cache_location(output_path: Path) -> bool:
     """True if *output_path* names the default cache file, also when spelled
-    differently (relative, "..", a symlinked directory). The runtime treats
-    such an alias as user-supplied, but the cache file it reaches would still
-    be judged by its stale sidecar when loaded through the default path."""
+    differently (relative, "..", a symlinked directory). The runtime only
+    accepts the pinned download there, so a built index must go elsewhere."""
     if hash_lookup.is_default_cache_path(output_path.absolute()):
         return True
     try:
@@ -102,9 +87,8 @@ def _runtime_hint(output_path: Path) -> list[str]:
         lines.append("This is the path formatscout reads, so it is already in use.")
     else:
         lines.append(
-            f"To use this index: set {INDEX_PATH_ENV}={output_path}, pass "
-            f"index_path={str(output_path)!r} to detect()/classify()/verify(), "
-            f"or rebuild with --output {runtime_path}."
+            f"To use this index: set {INDEX_PATH_ENV}={output_path} or pass "
+            f"index_path={str(output_path)!r} to detect()/classify()/verify()."
         )
     return lines
 
@@ -142,6 +126,13 @@ def main() -> None:
         logger.error("--dats path does not exist or is not a directory: %s", dats_dir)
         sys.exit(1)
 
+    if _is_cache_location(output_path):
+        logger.error(
+            "--output is the default cache, which only accepts the pinned download. "
+            "Write elsewhere and set %s to that path.", INDEX_PATH_ENV,
+        )
+        sys.exit(1)
+
     index: dict = {} if args.rebuild else _load_existing(output_path)
     prior_size = len(index)
 
@@ -174,11 +165,12 @@ def main() -> None:
             if sha1 not in index:
                 index[sha1] = {
                     "title": record.get("title"),
+                    "platform_name": record.get("platform_name"),
                     "platform": record.get("platform"),
-                    "era": record.get("era"),
                     "source": record.get("source"),
                     "md5": record.get("md5"),
                     "crc32": record.get("crc32"),
+                    "size": record.get("size"),
                 }
                 entries_added += 1
 
@@ -190,13 +182,7 @@ def main() -> None:
                 dat_path.name, file_skipped,
             )
 
-    _write_index_atomically(
-        index, output_path,
-        before_replace=(
-            (lambda: _remove_stale_sidecar(output_path))
-            if _is_cache_location(output_path) else None
-        ),
-    )
+    _write_index_atomically(index, output_path)
 
     print(f"Files parsed:    {files_parsed}")
     print(f"Entries added:   {entries_added}")

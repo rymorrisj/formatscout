@@ -1,7 +1,7 @@
 """Hash index builders, schema v1 (builder only).
 
 Schema v1 is the on-disk shape hash_lookup parses: a JSON object mapping a
-lowercase sha1 hex string to {title, platform, era, source, md5?, crc32?}.
+lowercase sha1 hex string to {title, platform_name, platform, source, md5?, crc32?, size?}.
 Variants here cover the failure shapes a loader must survive: invalid JSON,
 truncated JSON, a non-object top level, a non-object entry, and an index that
 is valid but keyed by the wrong hash for the content under test.
@@ -24,33 +24,36 @@ class IndexEntry:
 
     sha1: str
     title: str
-    era: str | None
-    platform: str | None = None
+    platform: str | None
+    platform_name: str | None = None
     md5: str | None = None
     crc32: str | None = None
+    size: int | None = None
 
     def as_record(self) -> dict:
-        record: dict = {"title": self.title, "platform": self.platform, "era": self.era, "source": SOURCE}
+        record: dict = {"title": self.title, "platform_name": self.platform_name, "platform": self.platform, "source": SOURCE}
         if self.md5 is not None:
             record["md5"] = self.md5
         if self.crc32 is not None:
             record["crc32"] = self.crc32
+        if self.size is not None:
+            record["size"] = self.size
         return record
 
 
-def entry_for(content: bytes, *, title: str, era: str | None, platform: str | None = None) -> IndexEntry:
+def entry_for(content: bytes, *, title: str, platform: str | None, platform_name: str | None = None) -> IndexEntry:
     """Entry whose sha1/md5/crc32 are the real hashes of *content*."""
     h = hashes_for(content)
-    return IndexEntry(h["sha1"], title, era, platform, md5=h["md5"], crc32=h["crc32"])
+    return IndexEntry(h["sha1"], title, platform, platform_name, md5=h["md5"], crc32=h["crc32"], size=len(content))
 
 
-def wrong_hash_entry(content: bytes, *, title: str, era: str | None, platform: str | None = None) -> IndexEntry:
-    """Entry for *content*'s title and era, keyed by hashes of different bytes.
+def wrong_hash_entry(content: bytes, *, title: str, platform: str | None, platform_name: str | None = None) -> IndexEntry:
+    """Entry for *content*'s title and platform, keyed by hashes of different bytes.
 
     The hashes are those of *content* with a trailing byte appended, so a
     file holding *content* itself matches none of sha1, md5 or crc32.
     """
-    return entry_for(content + b"\x00", title=title, era=era, platform=platform)
+    return entry_for(content + b"\x00", title=title, platform=platform, platform_name=platform_name)
 
 
 def build_index_v1(entries: list[IndexEntry]) -> dict[str, dict]:

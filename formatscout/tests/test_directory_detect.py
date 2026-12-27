@@ -24,17 +24,17 @@ class TestDetectFromPe:
         from formatscout.exe_detect import detect_exe
         assert _detect_from_pe is not detect_exe
 
-    def test_win98_era_from_major_os_version_4(self, tmp_path: Path):
+    def test_win98_platform_from_major_os_version_4(self, tmp_path: Path):
         exe_path = tmp_path / "SETUP.EXE"
         exe_path.write_bytes(fx.build_pe_header(major_os_version=4, subsystem=2))
         result = self._call(exe_path)
-        assert result.era == "win98"
+        assert result.platform == "win98"
 
-    def test_winxp_era_from_major_os_version_5(self, tmp_path: Path):
+    def test_winxp_platform_from_major_os_version_5(self, tmp_path: Path):
         exe_path = tmp_path / "SETUP.EXE"
         exe_path.write_bytes(fx.build_pe_header(major_os_version=5, subsystem=3))
         result = self._call(exe_path)
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
 
     def test_subsystem_gate_rejects_non_gui_console_subsystems(self, tmp_path: Path):
         """Subsystem values other than 2 (GUI) or 3 (console) are gated out,
@@ -42,24 +42,24 @@ class TestDetectFromPe:
         exe_path = tmp_path / "SETUP.EXE"
         exe_path.write_bytes(fx.build_pe_header(major_os_version=5, subsystem=1))
         result = self._call(exe_path)
-        assert result.era is None
+        assert result.platform is None
 
     def test_mz_only_header_is_dos(self, tmp_path: Path):
         exe_path = tmp_path / "SETUP.EXE"
         exe_path.write_bytes(fx.build_pe_header(pe_offset=None, total_len=0x20))
         result = self._call(exe_path)
-        assert result.era == "dos"
+        assert result.platform == "dos"
 
     def test_no_mz_header_returns_null(self, tmp_path: Path):
         exe_path = tmp_path / "NOTANEXE.EXE"
         exe_path.write_bytes(b"not an executable at all")
         result = self._call(exe_path)
-        assert result.era is None
+        assert result.platform is None
 
     def test_agrees_with_exe_detect_detect_exe_for_the_same_header(self, tmp_path: Path):
         """directory_detect._detect_from_pe() and exe_detect.detect_exe() now
         share the same underlying exe_detect._classify_pe_header() call, so
-        era/confidence agreement is guaranteed by construction rather than
+        platform/confidence agreement is guaranteed by construction rather than
         needing to be independently maintained; this pins that it holds.
         """
         from formatscout.exe_detect import detect_exe
@@ -70,7 +70,7 @@ class TestDetectFromPe:
         pe_result = self._call(pe_path)
         exe_result = detect_exe(pe_path)
 
-        assert pe_result.era == exe_result.era == "winxp"
+        assert pe_result.platform == exe_result.platform == "winxp"
         assert pe_result.confidence == exe_result.confidence
 
 
@@ -170,7 +170,7 @@ class TestDetectDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
         assert result.confidence == 0.75
 
     def test_root_relative_autorun_reaches_pe_detection(self, tmp_path: Path):
@@ -182,7 +182,7 @@ class TestDetectDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
         assert result.confidence == 0.75
         assert result.warnings == []
 
@@ -197,18 +197,18 @@ class TestDetectDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "ps3"
+        assert result.platform == "ps3"
 
     def test_no_signal_anywhere_returns_null(self, tmp_path: Path):
         # A lone .txt file is not a no-signal fixture here: .txt is one of
         # the extensions _detect_from_directory()'s "DOS-only root
-        # extensions" branch treats as DOS-era on its own. .png isn't in
+        # extensions" branch treats as DOS on its own. .png isn't in
         # that set and matches nothing else either.
         (tmp_path / "image.png").write_bytes(b"\x00")
 
         result = self._call(tmp_path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
 
 
@@ -231,7 +231,7 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "ps3"
+        assert result.platform == "ps3"
         assert result.confidence == 0.9
         assert "PS3_DISC.SFB" in result.reason
 
@@ -241,14 +241,14 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "ps3"
+        assert result.platform == "ps3"
 
     def test_xpsp_marker_is_winxp(self, tmp_path: Path):
         (tmp_path / "XPSP").mkdir()
 
         result = self._call(tmp_path)
 
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
         assert result.confidence == 0.6
 
     def test_install_bat_marker_is_dos(self, tmp_path: Path):
@@ -256,7 +256,7 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert result.confidence == 0.55
 
     def test_depth2_dos_tool_fallback(self, tmp_path: Path):
@@ -269,7 +269,7 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert result.confidence == 0.6
         assert "DEICE.EXE" in result.reason
 
@@ -280,7 +280,7 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert "WAD" in result.reason
 
     def test_root_marker_checked_before_depth2_scan(self, tmp_path: Path):
@@ -295,14 +295,14 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "ps3"
+        assert result.platform == "ps3"
 
     def test_system_cnf_boot2_key_is_ps2(self, tmp_path: Path):
         (tmp_path / "SYSTEM.CNF").write_bytes(b"BOOT2 = cdrom0:\\SLUS_200.62;1\r\nVER = 1.00\r\n")
 
         result = self._call(tmp_path)
 
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         assert "BOOT2" in result.reason
 
     def test_system_cnf_boot_key_is_ps1(self, tmp_path: Path):
@@ -310,28 +310,28 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
 
-    def test_system_cnf_without_boot_key_names_no_era(self, tmp_path: Path):
+    def test_system_cnf_without_boot_key_names_no_platform(self, tmp_path: Path):
         """Strict key rule: a readable SYSTEM.CNF with no BOOT/BOOT2 key
         (here BOOT2 appears only inside a value) used to be called ps1. It
-        now names no era, only the ps1/ps2 candidates."""
+        now names no platform, only the ps1/ps2 candidates."""
         from formatscout.result import Status
 
         (tmp_path / "SYSTEM.CNF").write_bytes(b"VER = BOOT2\r\nVMODE = NTSC\r\n")
 
         result = self._call(tmp_path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
 
-    def test_empty_system_cnf_names_no_era(self, tmp_path: Path):
+    def test_empty_system_cnf_names_no_platform(self, tmp_path: Path):
         (tmp_path / "SYSTEM.CNF").write_bytes(b"")
 
         result = self._call(tmp_path)
 
-        assert result.era is None
+        assert result.platform is None
 
     def test_no_signal_returns_null(self, tmp_path: Path):
         # See TestDetectDirectory.test_no_signal_anywhere_returns_null: a
@@ -341,7 +341,7 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.reason == "no signal found"
 
@@ -353,5 +353,5 @@ class TestDetectFromDirectory:
 
         result = self._call(tmp_path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.reason == "cannot list directory"

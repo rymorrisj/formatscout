@@ -11,10 +11,10 @@ import os
 from pathlib import Path
 
 from .hashing import hash_lookup as _hash_lookup
-from .index_errors import INDEX_UNAVAILABLE, IndexIntegrityError, IndexUnavailable
-from .index_path import INDEX_PATH_ENV, resolve_index_path
+from .index_errors import IndexIntegrityError, IndexUnavailable
+from .index_path import resolve_index_path
 
-__all__ = ["ensure_index", "IndexUnavailable", "IndexIntegrityError", "INDEX_UNAVAILABLE", "INDEX_PATH_ENV"]
+__all__ = ["IndexIntegrityError", "IndexUnavailable", "ensure_index"]
 
 
 def ensure_index(
@@ -31,12 +31,12 @@ def ensure_index(
     hash_index.json``. On success the file is on disk and passed the checks
     below, but it has NOT been parsed and nothing is cached in this process:
     the first detect()/classify()/verify() on the path parses it (a real index
-    is ~88 MB on disk and several times that in memory), so ensure_index() is
+    is ~94MB on disk and several times that in memory), so ensure_index() is
     cheap to call and cannot itself exhaust memory.
 
     What it checks: the file exists (downloaded first, for the default
     location), is readable, is within the 256 MiB load cap, and, for the
-    managed default file, still matches the download pin (see below). It does
+    default file, matches the pinned sha256 (the whole file is hashed). It does
     not check JSON validity. A user-supplied file that is not valid JSON, or
     not a JSON object of objects, is therefore returned as usable here and
     surfaces at first use: detect() skips the hash tier with an
@@ -50,12 +50,11 @@ def ensure_index(
     * It is the default cache location: this is the only path that is ever
       downloaded to. A missing file is downloaded, https only, sha256-checked
       against the pinned value, size-capped, and installed atomically with its
-      provenance sidecar. An existing file that has our sidecar is re-checked
-      against the pin and, if it was modified, moved aside (``.corrupt``,
+      provenance sidecar. An existing file must match the pin. One that
+      does not is, if it has our sidecar, moved aside (``.corrupt``,
       ``.corrupt.1`` ... ``.corrupt.5``, never overwriting an earlier copy)
-      and re-downloaded. An existing file with no sidecar is user-supplied
-      (for example one built with ``build_index``): it only gets the size cap
-      check (JSON validity is left to first use), and is never replaced.
+      and re-downloaded. Without a sidecar it is user-supplied: it is left
+      where it is and IndexIntegrityError is raised.
     * It is anything else (an explicit path, or one from the environment): a
       user-supplied file. ensure_index validates it (exists, readable, within
       the size cap) and returns it. It never
@@ -79,8 +78,7 @@ def ensure_index(
     the download size cap (default 128 MiB) and, for a path other than the
     default cache location, an extra size cap checked on the file's size. The
     256 MiB load cap applies to every index file regardless, so max_bytes can
-    only tighten it, and a no-sidecar file at the default location gets only
-    that load cap. Both are for this call only.
+    only tighten it. Both are for this call only.
 
     Raises IndexUnavailable (an OSError) when the index cannot be obtained:
     FORMATSCOUT_OFFLINE is set, a recent download failed (backoff), the

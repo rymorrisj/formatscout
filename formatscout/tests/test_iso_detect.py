@@ -127,17 +127,17 @@ class TestDetectFromXbeScan:
     def test_finds_xbe_case_insensitively(self):
         dir_data = fx._dir_record(b"default.xbe", 0, 0)
         result = self._call(dir_data)
-        assert result.era == "xbox"
+        assert result.platform == "xbox"
         assert result.confidence == 0.8
 
     def test_no_xbe_present_returns_null(self):
         dir_data = fx._dir_record(b"GAME.DAT", 0, 0)
         result = self._call(dir_data)
-        assert result.era is None
+        assert result.platform is None
 
     def test_empty_dir_data_returns_null(self):
         result = self._call(b"")
-        assert result.era is None
+        assert result.platform is None
 
 
 # ---------------------------------------------------------------------------
@@ -166,7 +166,7 @@ class TestIsoDetectReopenAvoidance:
         dir_data = fx._dir_record(b"GAME.XBE", 0, 0) + fx._dir_record(b"OTHER.DAT", 0, 0)
         names = _root_dir_entry_names(dir_data)
         assert names == ["GAME.XBE", "OTHER.DAT"]
-        assert _xbe_result_from_names(names).era == "xbox"
+        assert _xbe_result_from_names(names).platform == "xbox"
 
     def test_detect_from_pvd_opens_the_file_exactly_twice(self, tmp_path: Path, monkeypatch):
         """One open for the PVD sector read, one for the root directory read
@@ -189,7 +189,7 @@ class TestIsoDetectReopenAvoidance:
 
         result = detect_from_pvd(iso_path)
 
-        assert result.era == "xbox"
+        assert result.platform == "xbox"
         assert open_calls["n"] == 2, (
             f"expected exactly 2 opens of the ISO (PVD sector + root directory), "
             f"got {open_calls['n']}, a helper may be reopening the file redundantly"
@@ -209,14 +209,14 @@ class TestDetectFromPvd:
     def test_ps3_disc_sfb_root_entry(self, tmp_path: Path):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", root_entries=["PS3_DISC.SFB"])
         result = self._call(iso_path)
-        assert result.era == "ps3"
+        assert result.platform == "ps3"
         assert result.confidence == 0.9
         assert "PS3_DISC.SFB" in result.reason
 
     def test_xbe_root_entry(self, tmp_path: Path):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", root_entries=["DEFAULT.XBE"])
         result = self._call(iso_path)
-        assert result.era == "xbox"
+        assert result.platform == "xbox"
         assert result.confidence == 0.8
 
     def test_structural_check_wins_over_volume_label_keyword_match(self, tmp_path: Path):
@@ -229,41 +229,41 @@ class TestDetectFromPvd:
             tmp_path / "game.iso", volume_id="MSDOS", root_entries=["PS3_DISC.SFB"],
         )
         result = self._call(iso_path)
-        assert result.era == "ps3"
+        assert result.platform == "ps3"
 
     @pytest.mark.parametrize("keyword", fx.WINXP_VOLUME_KEYWORDS)
     def test_winxp_volume_label_keywords(self, tmp_path: Path, keyword: str):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id=keyword)
         result = self._call(iso_path)
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
         assert result.confidence == 0.75
 
     @pytest.mark.parametrize("keyword", fx.WIN98_VOLUME_KEYWORDS)
     def test_win98_volume_label_keywords(self, tmp_path: Path, keyword: str):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id=keyword)
         result = self._call(iso_path)
-        assert result.era == "win98"
+        assert result.platform == "win98"
         assert result.confidence == 0.75
 
     @pytest.mark.parametrize("keyword", fx.WIN95_VOLUME_KEYWORDS)
     def test_win95_volume_label_keywords(self, tmp_path: Path, keyword: str):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id=keyword)
         result = self._call(iso_path)
-        assert result.era == "win95"
+        assert result.platform == "win95"
         assert result.confidence == 0.75
 
     @pytest.mark.parametrize("keyword", fx.DOS_VOLUME_KEYWORDS)
     def test_dos_volume_label_keywords(self, tmp_path: Path, keyword: str):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id=keyword)
         result = self._call(iso_path)
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert result.confidence == 0.75
 
     @pytest.mark.parametrize("publisher", fx.DOS_PUBLISHERS)
     def test_dos_publisher_field_keywords(self, tmp_path: Path, publisher: str):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", publisher=publisher)
         result = self._call(iso_path)
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert result.confidence == 0.7
         assert "publisher" in result.reason
 
@@ -275,7 +275,7 @@ class TestDetectFromPvd:
         """
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", preparer=publisher)
         result = self._call(iso_path)
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert "preparer" in result.reason
 
     def test_ps_serial_label_without_system_cnf_is_ambiguous_not_ps1(self, tmp_path: Path):
@@ -285,14 +285,14 @@ class TestDetectFromPvd:
 
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id="SLUS_123.45")
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
         assert "pvd_ps_serial_label" in result.evidence
 
     def test_ps_serial_label_dvd_size_only_orders_candidates(self, tmp_path: Path):
         """Over 4.7 GB the size puts ps2 first, at a higher tier, but still
-        names no era. A sparse-truncated file is used so the test doesn't
+        names no platform. A sparse-truncated file is used so the test doesn't
         actually write gigabytes to disk.
         """
         from formatscout.result import Method, Status, Tier
@@ -301,10 +301,10 @@ class TestDetectFromPvd:
         with iso_path.open("r+b") as fh:
             fh.truncate(4_800_000_000)
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
         assert result.method == Method.STRUCTURAL
-        assert [(c.era, c.tier) for c in result.candidates] == [("ps2", Tier.MODERATE), ("ps1", Tier.WEAK)]
+        assert [(c.platform, c.tier) for c in result.candidates] == [("ps2", Tier.MODERATE), ("ps1", Tier.WEAK)]
         assert "size_over_dvd5" in result.evidence
 
     @pytest.mark.parametrize("size", [None, 4_800_000_000])
@@ -321,7 +321,7 @@ class TestDetectFromPvd:
         result = self._call(iso_path)
         assert result.status == Status.AMBIGUOUS
         assert result.method == Method.STRUCTURAL
-        assert {c.era for c in result.candidates} == {"ps1", "ps2"}
+        assert {c.platform for c in result.candidates} == {"ps1", "ps2"}
 
     @pytest.mark.parametrize("size", [None, 4_800_000_000])
     def test_md5_hit_reconciles_the_same_at_every_size(self, tmp_path: Path, size):
@@ -337,11 +337,11 @@ class TestDetectFromPvd:
             with iso_path.open("r+b") as fh:
                 fh.truncate(size)
         hit = ScanResult(
-            title="Some Game (USA)", platform="Sony - PlayStation 2", era="ps2", confidence=0.85,
+            title="Some Game (USA)", platform_name="Sony - PlayStation 2", platform="ps2", confidence=0.85,
             reason="md5 match: fake", method=Method.HASH_MD5,
         )
         result = detector._reconcile_weak_hash(hit, self._call(iso_path))
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         assert (result.method, result.status, result.authoritative) == (Method.HASH_MD5, Status.GUESS, False)
         assert result.container == "iso9660"
         assert result.confidence == 0.85
@@ -351,7 +351,7 @@ class TestDetectFromPvd:
     def test_volume_label_control_characters_never_reach_the_reason(self, tmp_path: Path):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id="MSDOS\x1b[2J\r\nEVIL\x07")
         result = self._call(iso_path)
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert not any(not ch.isprintable() for ch in result.reason)
         assert "MSDOS" in result.reason and "EVIL" in result.reason
 
@@ -361,7 +361,7 @@ class TestDetectFromPvd:
         publisher = "SIERRA " + "X" * 120
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", publisher=publisher)
         result = self._call(iso_path)
-        assert result.era == "dos"
+        assert result.platform == "dos"
         quoted = result.reason.split("'")[1]
         assert len(quoted) == _LABEL_DISPLAY_CAP_CHARS
         assert quoted.endswith("...")
@@ -372,7 +372,7 @@ class TestDetectFromPvd:
             tmp_path / "game.iso", volume_id="SLUS_123.45\n\x1b", publisher="SONY\t" + "Z" * 120,
         )
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert not any(not ch.isprintable() for ch in result.reason)
         assert "Z" * 100 not in result.reason
 
@@ -390,9 +390,9 @@ class TestDetectFromPvd:
         with iso_path.open("r+b") as fh:
             fh.truncate(4_800_000_000)
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
-        assert {c.era for c in result.candidates} == {"ps1", "ps2"}
+        assert {c.platform for c in result.candidates} == {"ps1", "ps2"}
         assert "pvd_sony_cdrom" in result.evidence
 
     def test_stat_failure_never_defaults_to_ps1(self, tmp_path: Path, monkeypatch):
@@ -410,9 +410,9 @@ class TestDetectFromPvd:
 
         monkeypatch.setattr(Path, "stat", _stat)
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
 
     def test_dos_publisher_rule_runs_after_playstation_checks(self, tmp_path: Path):
         """A serial-shaped label wins over a DOS publisher keyword, so a
@@ -421,7 +421,7 @@ class TestDetectFromPvd:
 
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id="SLUS_008.67", publisher="ACTIVISION")
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
 
     def test_type_code_1_without_cd001_returns_null(self, tmp_path: Path):
@@ -432,31 +432,31 @@ class TestDetectFromPvd:
         iso_path = tmp_path / "game.iso"
         iso_path.write_bytes(bytes(image))
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
 
     def test_no_signal_returns_null(self, tmp_path: Path):
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id="RANDOMTITLE")
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
 
     def test_invalid_pvd_type_code_returns_null(self, tmp_path: Path):
         iso_path = tmp_path / "game.iso"
         iso_path.write_bytes(b"\x00" * 40000)
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
 
     def test_too_short_for_a_pvd_returns_null(self, tmp_path: Path):
         iso_path = tmp_path / "game.iso"
         iso_path.write_bytes(b"\x00" * 100)
         result = self._call(iso_path)
-        assert result.era is None
+        assert result.platform is None
 
     def test_read_error_is_caught_and_reported(self, tmp_path: Path):
         ghost = tmp_path / "does_not_exist.iso"
         result = self._call(ghost)
-        assert result.era is None
+        assert result.platform is None
         assert result.reason == "ISO PVD read error: FileNotFoundError"
 
     def test_read_error_reason_names_the_exception_class_only(self, tmp_path: Path, monkeypatch):
@@ -498,15 +498,15 @@ class TestDetectFromPvdSystemCnf:
         iso_path.write_bytes(build_iso({}, system_cnf=cnf, **kwargs))
         return detect_from_pvd(iso_path)
 
-    @pytest.mark.parametrize("cnf, era", [(PS1_CNF, "ps1"), (PS2_CNF, "ps2")])
+    @pytest.mark.parametrize("cnf, platform", [(PS1_CNF, "ps1"), (PS2_CNF, "ps2")])
     @pytest.mark.parametrize("volume_id", ["FSTITLE", "SLUS_200.62"])
-    def test_boot_key_names_the_era_authoritatively(self, tmp_path: Path, cnf: str, era: str, volume_id: str):
+    def test_boot_key_names_the_platform_authoritatively(self, tmp_path: Path, cnf: str, platform: str, volume_id: str):
         """Any volume label, serial-shaped or not: the key decides, and a
         CD-sized BOOT2 image is ps2 (no size rule)."""
         from formatscout.result import Method, Status
 
         result = self._call(tmp_path, cnf, volume_id=volume_id)
-        assert result.era == era
+        assert result.platform == platform
         assert result.method == Method.SYSTEM_CNF
         assert result.authoritative is True
         assert result.status == Status.IDENTIFIED
@@ -515,7 +515,7 @@ class TestDetectFromPvdSystemCnf:
 
     def test_system_cnf_wins_over_volume_label_keyword(self, tmp_path: Path):
         result = self._call(tmp_path, PS2_CNF, volume_id="MSDOS")
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
 
     @pytest.mark.parametrize(
         "cnf",
@@ -529,16 +529,16 @@ class TestDetectFromPvdSystemCnf:
             "BOOT2 cdrom0:\\SLUS_200.62;1\r\n",
         ],
     )
-    def test_no_boot_key_names_no_era(self, tmp_path: Path, cnf: str | bytes):
+    def test_no_boot_key_names_no_platform(self, tmp_path: Path, cnf: str | bytes):
         """No BOOT or BOOT2 key (empty, garbage, the token only inside a value
-        or as part of a longer key, no "=") is no era. SYSTEM.CNF being there
+        or as part of a longer key, no "=") is no platform. SYSTEM.CNF being there
         at all still makes it a PS1-or-PS2 ambiguous result."""
         from formatscout.result import Status
 
         result = self._call(tmp_path, cnf, volume_id="FSTITLE")
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
         assert "pvd_root_system_cnf_no_boot_key" in result.evidence
 
     def test_system_cnf_record_at_lba_zero_is_not_read(self, tmp_path: Path):
@@ -548,7 +548,7 @@ class TestDetectFromPvdSystemCnf:
         from formatscout.result import Status
 
         result = detect_from_pvd(fx.write_pvd_iso(tmp_path / "game.iso", root_entries=["SYSTEM.CNF"]))
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
 
     def test_system_cnf_read_is_capped(self, tmp_path: Path):
@@ -557,7 +557,7 @@ class TestDetectFromPvdSystemCnf:
 
         cnf = "VER = 1.00\r\n" * (SYSTEM_CNF_READ_CAP_BYTES // 12 + 1) + PS2_CNF
         result = self._call(tmp_path, cnf, volume_id="FSTITLE")
-        assert result.era is None
+        assert result.platform is None
 
 
 # ---------------------------------------------------------------------------
@@ -568,10 +568,10 @@ class TestDetectFromPvdSystemCnf:
 # is reached either with the ISO 9660 magic confirmed
 # (xbox_image.has_iso9660_magic() True, "iso9660" below) or without it
 # ("unknown" below), so the size-fallback tests are parametrized over both.
-# No size rule ever names an Xbox era.
+# No size rule ever names an Xbox platform.
 #
 # NOTE: magic_signatures.toml has zero signatures with "iso" in applies_to
-# today, so detect_from_magic(path, "iso") can never return a non-None era
+# today, so detect_from_magic(path, "iso") can never return a non-None platform
 # for a real .iso file. That branch is exercised here via monkeypatch
 # (dependency injection on the wiring), not a real magic-byte fixture.
 # ---------------------------------------------------------------------------
@@ -600,7 +600,7 @@ class TestDetectIso:
         iso_path.write_bytes(b"\x00" * 100)  # too short for a real PVD too
 
         result = iso_detect.detect_iso(iso_path)
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         assert result.confidence == 0.9
         assert result.reason == "fake magic match"
 
@@ -611,7 +611,7 @@ class TestDetectIso:
         iso_path = fx.write_pvd_iso(tmp_path / "game.iso", volume_id="WINXP")
 
         result = iso_detect.detect_iso(iso_path)
-        assert result.era == "winxp"
+        assert result.platform == "winxp"
 
     def test_ambiguous_playstation_pvd_is_returned_not_the_size_fallback(self, tmp_path: Path):
         """A serial-shaped label without SYSTEM.CNF reaches detect_iso as an
@@ -621,13 +621,13 @@ class TestDetectIso:
         from formatscout.result import Status
 
         result = iso_detect.detect_iso(fx.write_pvd_iso(tmp_path / "game.iso", volume_id="SLUS_123.45"))
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
 
     def test_iso9660_over_4gib_is_not_an_xbox_rip(self, tmp_path: Path):
         """The removed "CD001 plus over 4 GiB is an Xbox DVD rip" rule: an
-        ISO 9660 image that size with no other signal has no era and does
+        ISO 9660 image that size with no other signal has no platform and does
         not require extraction. Nothing mocked.
 
         Layout: "CD001" at 0x8001 (byte 0x8000 left zero so detect_from_pvd()
@@ -644,7 +644,7 @@ class TestDetectIso:
             fh.truncate(4_400_000_000)
 
         result = iso_detect.detect_iso(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.requires_extraction is False
         assert result.status == Status.AMBIGUOUS
         assert result.container == "iso9660"
@@ -669,12 +669,12 @@ class TestDetectIsoXdvdfs:
         from formatscout.iso_detect import detect_iso
         return detect_iso(path)
 
-    @pytest.mark.parametrize("executable, era", [("DEFAULT.XBE", "xbox"), ("DEFAULT.XEX", "xbox360")])
-    def test_default_executable_names_the_era(self, tmp_path: Path, executable: str, era: str):
+    @pytest.mark.parametrize("executable, platform", [("DEFAULT.XBE", "xbox"), ("DEFAULT.XEX", "xbox360")])
+    def test_default_executable_names_the_platform(self, tmp_path: Path, executable: str, platform: str):
         from formatscout.result import Method, Status
 
         result = self._call(_write_xdvdfs(tmp_path, executable, extra_files={"MEDIA.BIN": b"m"}))
-        assert result.era == era
+        assert result.platform == platform
         assert result.method == Method.MAGIC
         assert result.status == Status.GUESS
         assert result.authoritative is False
@@ -684,7 +684,7 @@ class TestDetectIsoXdvdfs:
 
     def test_lowercase_root_name_still_matches(self, tmp_path: Path):
         result = self._call(_write_xdvdfs(tmp_path, "default.xex"))
-        assert result.era == "xbox360"
+        assert result.platform == "xbox360"
 
     @pytest.mark.parametrize(
         "executable, extra",
@@ -695,10 +695,10 @@ class TestDetectIsoXdvdfs:
         from formatscout.result import Status
 
         result = self._call(_write_xdvdfs(tmp_path, executable, extra_files=extra))
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.container == "xdvdfs"
-        assert [c.era for c in result.candidates] == ["xbox", "xbox360"]
+        assert [c.platform for c in result.candidates] == ["xbox", "xbox360"]
         assert result.requires_extraction is False
 
     def test_magic_with_zero_root_fields_is_ambiguous(self, tmp_path: Path):
@@ -712,20 +712,20 @@ class TestDetectIsoXdvdfs:
         path.write_bytes(bytes(data))
 
         result = self._call(path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
         assert result.container is None
         assert result.requires_extraction is False
 
     @pytest.mark.parametrize("cut", ["before_root", "mid_root"])
-    def test_truncated_image_never_names_an_era(self, tmp_path: Path, cut: str):
+    def test_truncated_image_never_names_an_platform(self, tmp_path: Path, cut: str):
         from formatscout.tests.builders.xdvdfs import build_xdvdfs
 
         image = build_xdvdfs("DEFAULT.XBE")
         end = image.root_offset if cut == "before_root" else image.root_offset + 8
         path = tmp_path / "game.iso"
         path.write_bytes(image.data[:end])
-        assert self._call(path).era is None
+        assert self._call(path).platform is None
 
     def test_xgd_partition_layout_is_unsupported(self, tmp_path: Path):
         """Magic plus usable root fields past an XGD partition offset: the
@@ -743,10 +743,10 @@ class TestDetectIsoXdvdfs:
         assert image.magic_offset == XDVDFS_DESCRIPTOR_OFFSET
 
         result = self._call(path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.container == "xdvdfs"
-        assert [c.era for c in result.candidates] == ["xbox", "xbox360"]
+        assert [c.platform for c in result.candidates] == ["xbox", "xbox360"]
         assert [issue.code for issue in result.issues] == [IssueCode.UNSUPPORTED_LAYOUT]
         assert f"{layout}_partition" in result.evidence
         assert result.requires_extraction is True
@@ -759,7 +759,7 @@ class TestDetectIsoXdvdfs:
         path = tmp_path / "game.iso"
         path.write_bytes(b"\x00" * 100)
         result = self._call(path)
-        assert result.era is None
+        assert result.platform is None
         assert result.requires_extraction is False
 
 
@@ -854,7 +854,7 @@ class TestDetectIsoSizeFallback:
         os.truncate(iso_path, 5_000_000_000)
 
         result = iso_detect.detect_iso(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.2
         assert result.requires_extraction is False
         assert result.warnings
@@ -870,7 +870,7 @@ class TestDetectIsoSizeFallback:
         os.truncate(iso_path, 500 * 1024 * 1024)
 
         result = iso_detect.detect_iso(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.2
         assert result.requires_extraction is False
         assert result.warnings
@@ -888,7 +888,7 @@ class TestDetectIsoSizeFallback:
         os.truncate(iso_path, 1_000_000_000)
 
         result = iso_detect.detect_iso(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.reason == "no signal found"
         assert result.requires_extraction is False
@@ -898,7 +898,7 @@ class TestDetectIsoSizeFallback:
         container format is confirmed, only the platform is unknown. It must
         not collapse into the same zero-confidence "no signal found" an
         unrecognisable file gets, since the two call for different handling.
-        era still stays None, a filesystem signature names no platform.
+        platform still stays None, a filesystem signature names no platform.
         """
         from formatscout import iso_detect
 
@@ -909,7 +909,7 @@ class TestDetectIsoSizeFallback:
         os.truncate(iso_path, 1_000_000_000)
 
         result = iso_detect.detect_iso(iso_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.2
         assert result.reason != "no signal found"
         assert "ISO 9660 magic confirmed" in result.reason
@@ -961,7 +961,7 @@ class TestDetectCue:
         cue.write_text("TRACK 01 MODE2/2352\n")
 
         result = self._call(cue)
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.reason == "no .bin file found for .cue sheet"
         assert result.warnings and "game.cue" in result.warnings[0]
@@ -976,7 +976,7 @@ class TestDetectCue:
         cue.write_text("TRACK 01 MODE2/2352\n")
 
         result = self._call(cue)
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.confidence == 0.9
 
     def test_pvd_fallback_when_no_magic_match(self, tmp_path: Path):
@@ -988,7 +988,7 @@ class TestDetectCue:
         cue.write_text("TRACK 01 MODE2/2352\n")
 
         result = self._call(cue)
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert result.confidence == 0.75
         assert "MSDOS" in result.reason
 
@@ -1003,7 +1003,7 @@ class TestDetectCue:
         cue.write_text("TRACK 01 MODE2/2352\n")
 
         result = self._call(cue)
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.4
         assert "MODE2/2352" in result.reason
         assert "platform ambiguous" in result.reason
@@ -1050,7 +1050,7 @@ def _fake_chd(monkeypatch, result):
 def _chd_scan(**kwargs):
     from formatscout.result import ScanResult
 
-    base = dict(title=None, platform=None, era=None, confidence=0.0, reason="validator")
+    base = dict(title=None, platform_name=None, platform=None, confidence=0.0, reason="validator")
     base.update(kwargs)
     return ScanResult(**base)
 
@@ -1075,7 +1075,7 @@ class TestDetectChdContract:
         assert recognised == emitted
 
     @pytest.mark.parametrize(
-        "evidence, container, eras",
+        "evidence, container, platforms",
         [
             (("chd_meta_cht2",), "chd_cd", ["ps1", "ps2"]),
             (("chd_meta_chtr",), "chd_cd", ["ps1", "ps2"]),
@@ -1084,7 +1084,7 @@ class TestDetectChdContract:
         ],
     )
     def test_tag_evidence_maps_to_container_and_candidates(
-        self, tmp_path: Path, monkeypatch, evidence, container, eras,
+        self, tmp_path: Path, monkeypatch, evidence, container, platforms,
     ):
         from formatscout.result import Method, Status
 
@@ -1092,10 +1092,10 @@ class TestDetectChdContract:
             status=Status.CONTAINER_ONLY, method=Method.STRUCTURAL, container="chd", evidence=evidence,
         ))
         result = self._call(tmp_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.container == container
-        assert [c.era for c in result.candidates] == eras
+        assert [c.platform for c in result.candidates] == platforms
 
     @pytest.mark.parametrize("evidence", [("chd_meta_chgd",), ("chd_meta_chgt",)])
     def test_gd_rom_tag_is_dreamcast_guess(self, tmp_path: Path, monkeypatch, evidence):
@@ -1105,7 +1105,7 @@ class TestDetectChdContract:
             status=Status.CONTAINER_ONLY, method=Method.STRUCTURAL, container="chd", evidence=evidence,
         ))
         result = self._call(tmp_path)
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.status == Status.GUESS
         assert result.authoritative is False
         assert result.container == "chd_gd"
@@ -1120,18 +1120,18 @@ class TestDetectChdContract:
         _fake_chd(monkeypatch, already)
         assert self._call(tmp_path) is already
 
-    def test_version_unsupported_never_carries_an_era(self, tmp_path: Path, monkeypatch):
+    def test_version_unsupported_never_carries_an_platform(self, tmp_path: Path, monkeypatch):
         from formatscout.result import Issue, IssueCode, Method
 
         _fake_chd(monkeypatch, _chd_scan(
-            era="dreamcast", confidence=0.85, method=Method.STRUCTURAL, container="chd",
+            platform="dreamcast", confidence=0.85, method=Method.STRUCTURAL, container="chd",
             evidence=("chd_meta_chgd",), issues=(Issue(IssueCode.CHD_VERSION_UNSUPPORTED, "v4"),),
         ))
         result = self._call(tmp_path)
-        assert result.era is None
+        assert result.platform is None
         assert [i.code for i in result.issues] == [IssueCode.CHD_VERSION_UNSUPPORTED]
 
-    def test_era_less_version_unsupported_is_passed_through(self, tmp_path: Path, monkeypatch):
+    def test_platform_less_version_unsupported_is_passed_through(self, tmp_path: Path, monkeypatch):
         from formatscout.result import Issue, IssueCode, Method, Status
 
         already = _chd_scan(
@@ -1142,7 +1142,7 @@ class TestDetectChdContract:
         assert self._call(tmp_path) is already
 
     def test_tagless_container_only_result_is_passed_through(self, tmp_path: Path, monkeypatch):
-        """The validator's "no recognised tag" shape (container "chd", era
+        """The validator's "no recognised tag" shape (container "chd", platform
         None) is not rewritten."""
         from formatscout.result import Method, Status
 
@@ -1155,26 +1155,26 @@ class TestDetectChdContract:
 
     @pytest.mark.parametrize("container", ["chd", None])
     @pytest.mark.parametrize(
-        "era, logical_bytes", [("ps1", 664_710_336), ("ps2", 4_400_000_000), ("xbox", 7_800_000_000)],
+        "platform, logical_bytes", [("ps1", 664_710_336), ("ps2", 4_400_000_000), ("xbox", 7_800_000_000)],
     )
-    def test_bypassed_validator_size_era_is_dropped_by_the_fallback(
-        self, tmp_path: Path, monkeypatch, era: str, logical_bytes: int, container,
+    def test_bypassed_validator_size_platform_is_dropped_by_the_fallback(
+        self, tmp_path: Path, monkeypatch, platform: str, logical_bytes: int, container,
     ):
-        """A validator replaced by one that names an era from the logical
+        """A validator replaced by one that names a platform from the logical
         size (no tag evidence) reaches _reconcile_chd_result's fallback,
-        which must not pass that era through, neither from detect_chd() nor
+        which must not pass that platform through, neither from detect_chd() nor
         from detect()."""
         from formatscout import detector
         from formatscout.result import Method, Status
 
         _fake_chd(monkeypatch, _chd_scan(
-            era=era, confidence=0.6, method=Method.SIZE_HEURISTIC, container=container,
-            reason=f"CHD logical size {logical_bytes} bytes suggests {era}",
+            platform=platform, confidence=0.6, method=Method.SIZE_HEURISTIC, container=container,
+            reason=f"CHD logical size {logical_bytes} bytes suggests {platform}",
             evidence=("chd_magic", "chd_v5", "chd_logical_size"),
         ))
 
         result = self._call(tmp_path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.method == Method.STRUCTURAL
         assert result.authoritative is False
@@ -1185,11 +1185,11 @@ class TestDetectChdContract:
 
         fx.patch_detector_index(monkeypatch, tmp_path / "no_such_index.json")
         through_detect = detector.detect(tmp_path / "game.chd")
-        assert through_detect.era is None
+        assert through_detect.platform is None
         assert through_detect.status == Status.CONTAINER_ONLY
 
     @pytest.mark.parametrize("logical_bytes", [0, 4_400_000_000])
-    def test_real_tagless_chd_end_to_end_has_no_size_era(self, tmp_path: Path, logical_bytes: int):
+    def test_real_tagless_chd_end_to_end_has_no_size_platform(self, tmp_path: Path, logical_bytes: int):
         from formatscout.iso_detect import detect_chd
         from formatscout.result import Status
         from formatscout.tests.builders import chd
@@ -1197,13 +1197,13 @@ class TestDetectChdContract:
         path = tmp_path / "game.chd"
         path.write_bytes(chd.build_chd(version=5, logical_bytes=logical_bytes).data)
         result = detect_chd(path)
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.container == "chd"
         assert "chd_logical_size" not in result.evidence
 
     @pytest.mark.parametrize("logical_bytes", [0, 664_710_336, 4_400_000_000])
-    def test_real_cht2_chd_end_to_end_has_no_size_era(self, tmp_path: Path, logical_bytes: int):
+    def test_real_cht2_chd_end_to_end_has_no_size_platform(self, tmp_path: Path, logical_bytes: int):
         """Through the real validator, whatever shape it returns: a CHT2 CHD
         is chd_cd with candidates ps1/ps2 at every declared logical size."""
         from formatscout.iso_detect import detect_chd
@@ -1212,9 +1212,9 @@ class TestDetectChdContract:
         path = tmp_path / "game.chd"
         path.write_bytes(chd.build_chd(version=5, metadata=(chd.track_entry(chd.TAG_CHT2),), logical_bytes=logical_bytes).data)
         result = detect_chd(path)
-        assert result.era is None
+        assert result.platform is None
         assert result.container == "chd_cd"
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
 
     def test_real_chgd_chd_end_to_end_is_chd_gd(self, tmp_path: Path):
         from formatscout.iso_detect import detect_chd
@@ -1223,7 +1223,7 @@ class TestDetectChdContract:
         path = tmp_path / "game.chd"
         path.write_bytes(chd.build_chd(version=5, metadata=(chd.track_entry(chd.TAG_CHGD, track_type="MODE1_RAW"),)).data)
         result = detect_chd(path)
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.authoritative is False
         assert result.container == "chd_gd"
 
@@ -1254,9 +1254,9 @@ class TestDetectChd:
         from formatscout.validators import chd_validator
 
         # Already contract-shaped (GD tag container), so it is passed through
-        # as is; a tagless era-bearing result would lose its era instead.
+        # as is; a tagless platform-bearing result would lose its platform instead.
         sentinel = ScanResult(
-            title=None, platform=None, era="dreamcast", confidence=1.0, reason="sentinel", container="chd_gd",
+            title=None, platform_name=None, platform="dreamcast", confidence=1.0, reason="sentinel", container="chd_gd",
         )
         captured = {}
 

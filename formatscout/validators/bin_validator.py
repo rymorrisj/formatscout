@@ -22,7 +22,7 @@ def resolve_bin_cue(
       2. If found: parse first TRACK type, then re-run magic on .bin. A magic
          hit returns 0.85 with the track type as secondary signal. Both
          production callers already ran magic on this .bin and only reach
-         here when it returned no era, so in the normal pipeline the re-run
+         here when it returned no platform, so in the normal pipeline the re-run
          finds nothing and the track type decides the result. The 0.85 branch
          is reached only when this function is called directly.
       3. If no .cue: return low-confidence result with actionable warning.
@@ -41,8 +41,8 @@ def resolve_bin_cue(
     if cue_path is None:
         return ScanResult(
             title=None,
+            platform_name=None,
             platform=None,
-            era=None,
             confidence=0.3,
             reason=f"{bin_path.name}: no sibling .cue sheet found",
             warnings=[
@@ -57,14 +57,14 @@ def resolve_bin_cue(
 
     # Repeats work: both current callers (detector._detect_file and
     # iso_detect.detect_cue) already ran detect_from_magic on this .bin and only
-    # reach here after it returned no era.
-    era, reason = detect_from_magic(bin_path, "bin")
-    if era is not None:
+    # reach here after it returned no platform.
+    platform, reason = detect_from_magic(bin_path, "bin")
+    if platform is not None:
         method, authoritative = magic_tags(reason)
         return ScanResult(
             title=None,
-            platform=None,
-            era=era,
+            platform_name=None,
+            platform=platform,
             confidence=0.85,
             reason=f"{reason} (confirmed by {cue_path.name})",
             method=method,
@@ -75,8 +75,8 @@ def resolve_bin_cue(
     if track_type == "MODE2/2352":
         return ScanResult(
             title=None,
+            platform_name=None,
             platform=None,
-            era=None,
             confidence=0.4,
             reason=(
                 f"{cue_path.name} declares MODE2/2352, raw CD-ROM image, "
@@ -99,10 +99,10 @@ def resolve_bin_cue(
     if track_type == "MODE1/2352":
         return ScanResult(
             title=None,
+            platform_name=None,
             platform=None,
-            era=None,
             confidence=0.35,
-            reason=f"{cue_path.name} declares MODE1/2352, generic CD-ROM data disc, era undetermined",
+            reason=f"{cue_path.name} declares MODE1/2352, generic CD-ROM data disc, platform undetermined",
             warnings=["no platform-specific signals found in MODE1 sector"],
             status=Status.CONTAINER_ONLY,
             method=Method.STRUCTURAL,
@@ -113,8 +113,8 @@ def resolve_bin_cue(
     if track_type == "AUDIO":
         return ScanResult(
             title=None,
+            platform_name=None,
             platform=None,
-            era=None,
             confidence=0.2,
             reason=f"{cue_path.name} first TRACK is AUDIO, no data track to inspect",
             warnings=["cue sheet describes an audio disc or multi-track image with audio first"],
@@ -127,8 +127,8 @@ def resolve_bin_cue(
     if track_type is not None:
         return ScanResult(
             title=None,
+            platform_name=None,
             platform=None,
-            era=None,
             confidence=0.25,
             reason=f"{cue_path.name}: unrecognised track type '{track_type}'",
             warnings=["cannot infer platform from this track type"],
@@ -140,8 +140,8 @@ def resolve_bin_cue(
 
     return ScanResult(
         title=None,
+        platform_name=None,
         platform=None,
-        era=None,
         confidence=0.2,
         reason=f"{cue_path.name}: cue sheet contains no parseable TRACK declaration",
         warnings=["malformed or empty cue sheet"],

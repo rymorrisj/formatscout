@@ -1,7 +1,7 @@
 # formatscout, Magic Number Signature Table
 # Each entry identifies a platform from binary signatures at known offsets.
 # Fields:
-#   era       , era slug matched against known eras in the system
+#   platform  , platform slug matched against known platforms in the system
 #   offset    , byte offset to seek to before reading
 #   magic     , hex string of expected bytes (space-separated octets, case-insensitive)
 #   reason    , human-readable string shown in the UI
@@ -20,12 +20,12 @@
 # - DVD-based PS2 games lack it entirely. Those are resolved by PVD plus
 #   the SYSTEM.CNF BOOT2 key.
 #
-# era is intentionally neither "ps1" nor "ps2". A match here only means
+# platform is intentionally neither "ps1" nor "ps2". A match here only means
 # "run _resolve_ps_generation". If SYSTEM.CNF cannot be read, detection
 # must fall through rather than default to either console.
 
 [[signatures]]
-era = "cdrom_sync_ambiguous"
+platform = "cdrom_sync_ambiguous"
 offset = 0x00
 magic = "00 FF FF FF FF FF FF FF FF FF FF 00"
 reason = "CD-ROM Mode 2 sector sync pattern, ambiguous, resolved by SYSTEM.CNF"
@@ -35,7 +35,7 @@ note = "Ambiguous PS1/PS2 (and possibly other Mode 2 CD-ROM discs). Detection co
 # ── Dreamcast ────────────────────────────────────────────────────────────────
 
 [[signatures]]
-era = "dreamcast"
+platform = "dreamcast"
 offset = 0x10
 magic = "53 45 47 41 20 53 45 47 41 4B 41 54 41 4E 41"
 reason = "Sega GD-ROM magic 'SEGA SEGAKATANA' at 0x10"
@@ -45,7 +45,7 @@ note = "GD-ROM IP.BIN header. Present on all licensed Dreamcast discs."
 # ── Nintendo 64 ──────────────────────────────────────────────────────────────
 
 [[signatures]]
-era = "n64"
+platform = "n64"
 offset = 0x00
 magic = "80 37 12 40"
 reason = "N64 ROM magic, big-endian format (.z64)"
@@ -53,7 +53,7 @@ applies_to = ["bin", "n64", "z64"]
 note = "Big-endian is the native N64 format."
 
 [[signatures]]
-era = "n64"
+platform = "n64"
 offset = 0x00
 magic = "37 80 40 12"
 reason = "N64 ROM magic, byteswapped format (.v64)"
@@ -61,7 +61,7 @@ applies_to = ["bin", "v64"]
 note = "Byteswapped format produced by some dumping tools."
 
 [[signatures]]
-era = "n64"
+platform = "n64"
 offset = 0x00
 magic = "40 12 37 80"
 reason = "N64 ROM magic, little-endian format"
@@ -71,7 +71,7 @@ note = "Little-endian format, less common."
 # ── NES ──────────────────────────────────────────────────────────────────────
 
 [[signatures]]
-era = "nes"
+platform = "nes"
 offset = 0x00
 magic = "4E 45 53 1A"
 reason = "iNES ROM header magic 'NES' + EOF marker"

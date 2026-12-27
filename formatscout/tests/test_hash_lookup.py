@@ -1,5 +1,6 @@
 """Tests for formatscout.hashing.hash_lookup."""
 
+import json
 import os
 from pathlib import Path
 
@@ -48,7 +49,7 @@ class TestLookupDispatch:
 
         assert result is not None
         assert result.confidence == 1.0
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert "CHD embedded rawsha1" in result.reason
 
     def test_chd_path_with_no_embedded_sha1_returns_none(self, tmp_path: Path):
@@ -82,7 +83,7 @@ class TestLookupDispatch:
 
         assert result is not None
         assert result.confidence == 1.0
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
         assert "sha1 match" in result.reason
 
     def test_md5_hit(self, tmp_path: Path):
@@ -106,6 +107,19 @@ class TestLookupDispatch:
         assert result is not None
         assert result.confidence == 0.75
         assert "crc32 match" in result.reason
+
+    @pytest.mark.parametrize("content", [fx.CAUTION_MD5_CONTENT, fx.CAUTION_CRC32_CONTENT])
+    @pytest.mark.parametrize("size", [None, 41, "40", True])
+    def test_weak_hit_needs_a_matching_recorded_size(self, tmp_path: Path, content: bytes, size):
+        import json
+        raw = fx.build_synthetic_index()
+        raw[fx.CAUTION_ENTRY_SHA1]["size"] = size
+        index_path = tmp_path / "index.json"
+        index_path.write_text(json.dumps(raw), encoding="utf-8")
+        game_file = tmp_path / "game.bin"
+        game_file.write_bytes(content)
+
+        assert _lookup(game_file, index_path) is None
 
     def test_no_match_returns_none(self, tmp_path: Path):
         index_path = fx.write_synthetic_index(tmp_path)
@@ -217,10 +231,10 @@ class TestLoadIndexMtimeCache:
         hash_lookup = _hash_lookup_module()
         index_path = fx.write_synthetic_index(tmp_path)
         hash_lookup._index_cache.clear()
-        real_json_load = hash_lookup.json.load
+        real_json_loads = hash_lookup.json.loads
 
-        def _load_then_change(fh, *args, **kwargs):
-            loaded = real_json_load(fh, *args, **kwargs)
+        def _load_then_change(text, *args, **kwargs):
+            loaded = real_json_loads(text, *args, **kwargs)
             if change == "size":
                 with open(index_path, "a", encoding="utf-8") as handle:
                     handle.write(" ")
@@ -229,7 +243,7 @@ class TestLoadIndexMtimeCache:
                 os.utime(index_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
             return loaded
 
-        monkeypatch.setattr(hash_lookup.json, "load", _load_then_change)
+        monkeypatch.setattr(hash_lookup.json, "loads", _load_then_change)
 
         index, _md5, _crc32 = hash_lookup.load_index(index_path)
 
@@ -245,15 +259,15 @@ class TestLoadIndexMtimeCache:
         moving = fx.write_synthetic_index(tmp_path / "b")
         hash_lookup._index_cache.clear()
         hash_lookup.load_index(good)
-        real_json_load = hash_lookup.json.load
+        real_json_loads = hash_lookup.json.loads
 
-        def _load_then_touch(fh, *args, **kwargs):
-            loaded = real_json_load(fh, *args, **kwargs)
+        def _load_then_touch(text, *args, **kwargs):
+            loaded = real_json_loads(text, *args, **kwargs)
             stat = moving.stat()
             os.utime(moving, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
             return loaded
 
-        monkeypatch.setattr(hash_lookup.json, "load", _load_then_touch)
+        monkeypatch.setattr(hash_lookup.json, "loads", _load_then_touch)
         hash_lookup.load_index(moving)
 
         assert list(hash_lookup._index_cache) == [good]
@@ -310,3 +324,18 @@ class TestLoadIndexMtimeCache:
 
         with pytest.raises(FileNotFoundError):
             hash_lookup.load_index(missing)
+
+
+def test_repeated_index_strings_share_one_object(tmp_path: Path):
+    from formatscout.hashing import hash_lookup
+
+    entry = {"title": "Same", "platform_name": "Sony - PlayStation", "platform": "ps1", "source": "dat", "size": 1}
+    data = {digit * 40: {**entry, "md5": digit * 32, "crc32": digit * 8} for digit in "ab"}
+    path = tmp_path / "index.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    index, _md5, _crc32 = hash_lookup.load_index(path)
+
+    assert index == data
+    first, second = index.values()
+    assert all(first[key] is second[key] for key in ("title", "platform_name", "platform", "source"))

@@ -14,43 +14,14 @@ from .exe_detect import detect_exe
 from .directory_detect import detect_directory
 from .utils.text import one_line as _one_line
 
+__all__ = ["detect"]
+
 # Override hook for the index path (None: explicit argument, then
 # FORMATSCOUT_INDEX_PATH, then the default cache; see index_path.py). The test
 # suite points it at a tmp path; leave it None in application code.
 _INDEX_PATH: Path | None = None
 
 log = logging.getLogger(__name__)
-
-
-# ── requires_install heuristic ───────────────────────────────────────────────
-# Heuristic, may need tuning post-beta. Covers DOS-era raw .iso/.cue media,
-# small .img floppy images, and installer-only DOS directories.
-
-def _compute_requires_install(path: Path, era: str | None) -> bool:
-    if era != "dos":
-        return False
-    if path.is_file():
-        suffix = path.suffix.lower()
-        if suffix in {".iso", ".cue"}:
-            return True
-        if suffix == ".img":
-            try:
-                return path.stat().st_size < 2 * 1024 * 1024
-            except OSError:
-                return False
-        return False
-    if path.is_dir():
-        from .utils.blocklist import is_blocked
-        try:
-            exes = [
-                e for e in path.iterdir()
-                if e.is_file() and e.suffix.lower() in {".exe", ".com", ".bat"}
-            ]
-            if exes and all(is_blocked(e.stem) for e in exes):
-                return True
-        except OSError:
-            pass
-    return False
 
 
 # ── md5/crc32/CHD header claim corroboration ─────────────────────────────────
@@ -84,7 +55,7 @@ def _hash_kind(hit: ScanResult) -> str:
 
 
 def _claim_issue(message: str) -> Issue:
-    """CLAIM_UNVERIFIED issue for a result whose era rests on a CHD header
+    """CLAIM_UNVERIFIED issue for a result whose platform rests on a CHD header
     rawsha1 claim."""
     return Issue(IssueCode.CLAIM_UNVERIFIED, message)
 
@@ -103,36 +74,36 @@ def _structural_for_weak_hit(
 
 
 def _conflict_issue(hit: ScanResult, other: ScanResult, kept: str) -> tuple[Issue, str]:
-    other_eras = other.era if other.era is not None else "/".join(c.era for c in other.candidates)
+    other_platforms = other.platform if other.platform is not None else "/".join(c.platform for c in other.candidates)
     message = _one_line(
-        f"{_hash_kind(hit)} index hit names {hit.era!r} but {other.method} evidence names "
-        f"{other_eras!r}; {kept} kept",
+        f"{_hash_kind(hit)} index hit names {hit.platform!r} but {other.method} evidence names "
+        f"{other_platforms!r}; {kept} kept",
         limit=200,
     )
     return Issue(IssueCode.CONFLICTING_EVIDENCE, message), message
 
 
 def _reconcile_weak_hash(hit: ScanResult, other: ScanResult | None) -> ScanResult:
-    """Combine an md5/crc32 hit or a CHD header rawsha1 claim (era set,
+    """Combine an md5/crc32 hit or a CHD header rawsha1 claim (platform set,
     guess) with the suffix dispatch result (detect_chd() for a .chd).
 
-    * Structural evidence with the same era: the structural result is kept
+    * Structural evidence with the same platform: the structural result is kept
       (method, status, authoritative, container, requires_extraction) and
-      gains the index title/platform and a "<kind>_index_match" evidence
+      gains the index title/platform_name and a "<kind>_index_match" evidence
       code. An md5/crc32 hit also lifts the confidence to its own if higher;
       a CHD claim never does (the CHGD/CHGT guess keeps its tag-only
       confidence) and adds CLAIM_UNVERIFIED.
-    * Structural evidence with a different era: the structural result wins
+    * Structural evidence with a different platform: the structural result wins
       unchanged apart from a CONFLICTING_EVIDENCE issue and warning.
-    * Structural candidates (era None) that include the hit's era: an
+    * Structural candidates (platform None) that include the hit's platform: an
       md5/crc32 hit picks among them and keeps its confidence (guess, not
       authoritative), taking the structural container. A CHD claim does not
       pick: the tag result (container_only, chd_cd/chd_dvd, tag-only
       confidence, candidates) is kept with a "<kind>_index_match" evidence
       code and CLAIM_UNVERIFIED, so detect() still runs the filename-title
-      step on it. Candidates that exclude the hit's era: the structural
+      step on it. Candidates that exclude the hit's platform: the structural
       result wins, with CONFLICTING_EVIDENCE.
-    * No structural era evidence: the hit is returned as a weak guess at
+    * No structural platform evidence: the hit is returned as a weak guess at
       reduced confidence with HASH_WEAK (CLAIM_UNVERIFIED for a CHD claim),
       and the dispatch result's container (None when the dispatch raised).
       A non-structural guess (extension, size) that agrees only lifts the
@@ -144,12 +115,12 @@ def _reconcile_weak_hash(hit: ScanResult, other: ScanResult | None) -> ScanResul
     is_claim = hit.method is Method.CHD_HEADER_CLAIM
 
     if other is not None and other.method in _STRUCTURAL_METHODS:
-        if other.era is not None:
-            if other.era == hit.era:
+        if other.platform is not None:
+            if other.platform == hit.platform:
                 if other.title is None:
                     other.title = hit.title
-                if other.platform is None:
-                    other.platform = hit.platform
+                if other.platform_name is None:
+                    other.platform_name = hit.platform_name
                 if is_claim:
                     other.issues += (_claim_issue(
                         "CHD header rawsha1 claim agrees with the tag but was not checked against the image data",
@@ -164,19 +135,19 @@ def _reconcile_weak_hash(hit: ScanResult, other: ScanResult | None) -> ScanResul
             other.warnings.append(message)
             return other
         if other.candidates:
-            candidate_eras = [c.era for c in other.candidates]
-            if hit.era in candidate_eras:
+            candidate_platforms = [c.platform for c in other.candidates]
+            if hit.platform in candidate_platforms:
                 if is_claim:
                     message = _one_line(
-                        f"CHD header rawsha1 claim names {hit.era!r}, one of the candidates, "
-                        "but was not checked against the image data; era left unset",
+                        f"CHD header rawsha1 claim names {hit.platform!r}, one of the candidates, "
+                        "but was not checked against the image data; platform left unset",
                         limit=200,
                     )
                     other.issues += (_claim_issue(message),)
                     other.warnings.append(message)
                     other.evidence += (match_code,)
                     return other
-                hit.reason = f"{hit.reason}; one of the {other.method} candidates {'/'.join(candidate_eras)}"
+                hit.reason = f"{hit.reason}; one of the {other.method} candidates {'/'.join(candidate_platforms)}"
                 hit.container = other.container
                 hit.evidence = other.evidence + (match_code,)
                 hit.warnings = list(other.warnings) + hit.warnings
@@ -193,7 +164,7 @@ def _reconcile_weak_hash(hit: ScanResult, other: ScanResult | None) -> ScanResul
     # The container comes from the dispatch result only: lookup()'s "chd"
     # is not a reading of the CHD metadata.
     hit.container = other.container if other is not None else None
-    weak_message = f"{kind} index hit without structural corroboration; era is a weak guess"
+    weak_message = f"{kind} index hit without structural corroboration; platform is a weak guess"
     if is_claim:
         hit.issues += (_claim_issue(f"{weak_message}; the claim was not checked against the image data"),)
     else:
@@ -203,10 +174,10 @@ def _reconcile_weak_hash(hit: ScanResult, other: ScanResult | None) -> ScanResul
         hit.evidence = other.evidence + hit.evidence
         hit.warnings = list(other.warnings) + hit.warnings
         hit.issues = other.issues + hit.issues
-        if other.era == hit.era:
+        if other.platform == hit.platform:
             hit.confidence = max(hit.confidence, other.confidence)
             hit.requires_extraction = other.requires_extraction
-        elif other.era is not None:
+        elif other.platform is not None:
             issue, message = _conflict_issue(hit, other, "hash result")
             hit.issues += (issue,)
             hit.warnings.append(message)
@@ -215,9 +186,9 @@ def _reconcile_weak_hash(hit: ScanResult, other: ScanResult | None) -> ScanResul
 
 # ── CHD candidate resolution by filename title ──────────────────────────────
 # A CHD's raw bytes cannot be hash-matched and its CD/DVD metadata tag does not
-# name a platform, so detect_chd() returns container_only with candidate eras.
+# name a platform, so detect_chd() returns container_only with candidate platforms.
 # An exact normalized match of the filename stem against the index titles of
-# exactly one candidate era picks that era, as a non-authoritative guess, at
+# exactly one candidate platform picks that platform, as a non-authoritative guess, at
 # constants.TITLE_MATCH_CONFIDENCE (0.40, the filename alone). It runs after
 # any CHD header claim has been reconciled, so a claim (forgeable) never
 # switches it off: a claim inside the candidates or against them leaves the
@@ -233,30 +204,30 @@ def _wants_title_resolution(path: Path, result: ScanResult) -> bool:
 
 
 def _resolve_container_by_title(path: Path, result: ScanResult, index_path: Path) -> ScanResult:
-    """*result* resolved to one candidate era by an exact filename-title
+    """*result* resolved to one candidate platform by an exact filename-title
     match, or *result* unchanged (no match, or the index could not be read:
     any index issue was already reported by the hash tier), or *result* with
-    an AMBIGUOUS_CONTAINER issue when several candidate eras match."""
-    eras = tuple(dict.fromkeys(c.era for c in result.candidates))
+    an AMBIGUOUS_CONTAINER issue when several candidate platforms match."""
+    platforms = tuple(dict.fromkeys(c.platform for c in result.candidates))
     try:
-        matches = _title_match.exact_title_matches(path.stem, eras, index_path=index_path)
+        matches = _title_match.exact_title_matches(path.stem, platforms, index_path=index_path)
     except Exception as exc:
         log.debug("Title match skipped for '%s': %s", path, exc)
         return result
     if not matches:
         return result
     if len(matches) > 1:
-        names = ", ".join(m.era for m in matches)
+        names = ", ".join(m.platform for m in matches)
         result.issues += (Issue(
             IssueCode.AMBIGUOUS_CONTAINER,
-            _one_line(f"filename title matches index titles in several candidate eras: {names}", limit=200),
+            _one_line(f"filename title matches index titles in several candidate platforms: {names}", limit=200),
         ),)
         return result
     match = matches[0]
-    platform = _one_line(match.platform or match.era, limit=80)
+    platform_name = _one_line(match.platform_name or match.platform, limit=80)
     return ScanResult(
-        title=match.title, platform=match.platform, era=match.era, confidence=TITLE_MATCH_CONFIDENCE,
-        reason=f"title match in {platform} index (hash lookup unavailable for CHD)",
+        title=match.title, platform_name=match.platform_name, platform=match.platform, confidence=TITLE_MATCH_CONFIDENCE,
+        reason=f"title match in {platform_name} index (hash lookup unavailable for CHD)",
         warnings=list(result.warnings),
         status=Status.GUESS, method=Method.TITLE_MATCH, authoritative=False,
         container=result.container, candidates=result.candidates,
@@ -297,14 +268,14 @@ def detect(
         log.warning("Unexpected error during media detection for '%s': %s", path, exc, exc_info=True)
         return ScanResult(
             title=None,
+            platform_name=None,
             platform=None,
-            era=None,
             confidence=0.0,
             reason="unexpected detection error",
             warnings=[str(exc)],
             status=Status.ERROR,
             method=Method.NONE,
-            issues=(Issue("UNEXPECTED_ERROR", _one_line(f"{type(exc).__name__}: {exc}")),),
+            issues=(Issue(IssueCode.UNEXPECTED_ERROR, _one_line(f"{type(exc).__name__}: {exc}")),),
         )
 
 
@@ -313,32 +284,36 @@ def _detect(
 ) -> ScanResult:
     if not path.exists():
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason="path does not exist",
             status=Status.ERROR, method=Method.NONE,
         )
 
     # Tier 1: hash lookup. A sha1 hit on the file's own bytes that resolves an
-    # era returns immediately. An md5/crc32 hit or a CHD header rawsha1 claim
+    # platform returns immediately. An md5/crc32 hit or a CHD header rawsha1 claim
     # is held back and reconciled with the suffix dispatch below (see
-    # _reconcile_weak_hash()). A match with era=None falls through to Tier 2+.
+    # _reconcile_weak_hash()). A match with platform=None falls through to Tier 2+.
     # Directories are a first-class input (Tier 4), not a hashable file, so
     # skip this tier for them entirely rather than reaching hash_file()'s
     # path.open("rb") only to fail.
     index_warning: str | None = None
     weak_hit: ScanResult | None = None
+    rejected_hit: ScanResult | None = None  # no platform; may carry SIZE_MISMATCH
+    target_index: Path | None = None
+    index_missing = False
     resolved_index: Path | None = None  # set only once lookup() ran without error
     if path.is_file():
         try:
             target_index = resolve_index_path(index_path, override=_INDEX_PATH)
             result = _hash_lookup.lookup(path, target_index)
             resolved_index = target_index
-            if result is not None and result.era is not None:
+            if result is not None and result.platform is not None:
                 if result.method in _WEAK_HASH_METHODS:
                     weak_hit = result
                 else:
-                    result.requires_install = _compute_requires_install(path, result.era)
                     return result
+            elif result is not None:
+                rejected_hit = result
         except IndexUnavailable as exc:
             # The index itself could not be obtained or trusted: surface it on
             # the result so callers can tell "no hash match" from "hash tier
@@ -350,12 +325,12 @@ def _detect(
             # above is separate and unchanged.
             _hash_lookup._report_index_failure(f"{index_warning} (while scanning {str(path)!r})")
         except Exception as exc:
-            # Quiet by design: FileNotFoundError for an index path that does
-            # not exist (only reachable with a custom or patched index path,
-            # the default is downloaded instead) means "no index built", and
-            # the same exception type can also come from the input file
-            # vanishing mid-scan, which is not an index problem. Everything
+            # A FileNotFoundError is either a missing custom index (reported as
+            # INDEX_MISSING) or the input file vanishing mid-scan. Everything
             # else here is an input-file read error.
+            index_missing = (
+                isinstance(exc, FileNotFoundError) and target_index is not None and not target_index.exists()
+            )
             log.warning("Hash lookup failed for '%s': %s", path, exc, exc_info=True)
 
     if weak_hit is not None:
@@ -368,22 +343,26 @@ def _detect(
         result = detect_directory(path)
     else:
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason="path is neither a file nor a directory",
             status=Status.UNSUPPORTED, method=Method.NONE,
         )
 
     # After the claim reconcile, never instead of it: a CHD still container_only
-    # with candidates (no claim, or a claim that did not set an era) gets the
+    # with candidates (no claim, or a claim that did not set a platform) gets the
     # filename-title step. resolved_index is only set for files.
     if resolved_index is not None and _wants_title_resolution(path, result):
         result = _resolve_container_by_title(path, result, resolved_index)
 
-    result.requires_install = _compute_requires_install(path, result.era)
+    if rejected_hit is not None:
+        result.issues += rejected_hit.issues
+        result.warnings.extend(rejected_hit.warnings)
     if index_warning is not None and index_warning not in result.warnings:
         result.warnings.append(index_warning)
     if index_warning is not None and all(issue.code != INDEX_UNAVAILABLE for issue in result.issues):
         result.issues += (Issue(INDEX_UNAVAILABLE, index_warning),)
+    if index_missing:
+        result.issues += (Issue(IssueCode.INDEX_MISSING, "index file not found, hash tier skipped"),)
     return result
 
 
@@ -394,7 +373,7 @@ def _detect_file(path: Path, dir_cache: dict[Path, list[Path]] | None = None) ->
 
     if suffix == ".nds":
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason="NDS format is not supported",
             warnings=["NDS format is not supported by formatscout"],
             status=Status.UNSUPPORTED, method=Method.EXTENSION, platform_hint="Nintendo DS",
@@ -402,57 +381,57 @@ def _detect_file(path: Path, dir_cache: dict[Path, list[Path]] | None = None) ->
 
     if suffix == ".xiso":
         return ScanResult(
-            title=None, platform=None, era="xbox", confidence=0.7,
+            title=None, platform_name=None, platform="xbox", confidence=0.7,
             reason="file extension .xiso indicates Original Xbox disc image",
             method=Method.EXTENSION, authoritative=False,
         )
 
     if suffix == ".xex":
         return ScanResult(
-            title=None, platform=None, era="xbox360", confidence=0.7,
+            title=None, platform_name=None, platform="xbox360", confidence=0.7,
             reason="file extension .xex indicates Xbox 360 executable",
             method=Method.EXTENSION, authoritative=False,
         )
 
     if suffix in {".z64", ".n64", ".v64"}:
         return ScanResult(
-            title=None, platform=None, era="n64", confidence=0.7,
+            title=None, platform_name=None, platform="n64", confidence=0.7,
             reason=f"file extension {suffix} indicates Nintendo 64 ROM",
             method=Method.EXTENSION, authoritative=False,
         )
 
     if suffix in {".sfc", ".smc", ".fig", ".swc"}:
         return ScanResult(
-            title=None, platform=None, era="snes", confidence=0.7,
+            title=None, platform_name=None, platform="snes", confidence=0.7,
             reason=f"file extension {suffix} indicates SNES ROM",
             method=Method.EXTENSION, authoritative=False,
         )
 
     if suffix == ".nes":
         return ScanResult(
-            title=None, platform=None, era="nes", confidence=0.7,
+            title=None, platform_name=None, platform="nes", confidence=0.7,
             reason="file extension .nes indicates NES ROM",
             method=Method.EXTENSION, authoritative=False,
         )
 
     if suffix in {".gdi", ".cdi"}:
-        era, reason = detect_from_magic(path, suffix[1:])
-        if era is not None:
+        platform, reason = detect_from_magic(path, suffix[1:])
+        if platform is not None:
             method, authoritative = magic_tags(reason)
             return ScanResult(
-                title=None, platform=None, era=era, confidence=0.9, reason=reason,
+                title=None, platform_name=None, platform=platform, confidence=0.9, reason=reason,
                 method=method, authoritative=authoritative,
             )
         return ScanResult(
-            title=None, platform=None, era="dreamcast", confidence=0.5,
+            title=None, platform_name=None, platform="dreamcast", confidence=0.5,
             reason=f"file extension {suffix} suggests Dreamcast disc image",
-            warnings=["no magic byte match; era inferred from extension only"],
+            warnings=["no magic byte match; platform inferred from extension only"],
             method=Method.EXTENSION, authoritative=False,
         )
 
     if suffix == ".pkg":
         return ScanResult(
-            title=None, platform=None, era="ps3", confidence=0.7,
+            title=None, platform_name=None, platform="ps3", confidence=0.7,
             reason="file extension .pkg indicates PlayStation 3 package",
             method=Method.EXTENSION, authoritative=False,
         )
@@ -461,15 +440,15 @@ def _detect_file(path: Path, dir_cache: dict[Path, list[Path]] | None = None) ->
         return detect_iso(path)
 
     if suffix == ".bin":
-        era, reason = detect_from_magic(path, "bin")
-        if era is not None:
+        platform, reason = detect_from_magic(path, "bin")
+        if platform is not None:
             method, authoritative = magic_tags(reason)
             return ScanResult(
-                title=None, platform=None, era=era, confidence=0.9, reason=reason,
+                title=None, platform_name=None, platform=platform, confidence=0.9, reason=reason,
                 method=method, authoritative=authoritative,
             )
         pvd = detect_from_pvd(path)
-        if pvd.era is not None:
+        if pvd.platform is not None:
             return pvd
         return bin_validator.resolve_bin_cue(path, dir_cache)
 
@@ -483,15 +462,15 @@ def _detect_file(path: Path, dir_cache: dict[Path, list[Path]] | None = None) ->
         try:
             if path.stat().st_size < CD_SIZE_THRESHOLD_BYTES:
                 return ScanResult(
-                    title=None, platform=None, era="dos", confidence=0.35,
-                    reason="file extension .img under 800 MB suggests DOS-era image",
-                    warnings=["low confidence: era inferred from extension and size only"],
+                    title=None, platform_name=None, platform="dos", confidence=0.35,
+                    reason="file extension .img under 800 MB suggests a DOS image",
+                    warnings=["low confidence: platform inferred from extension and size only"],
                     method=Method.SIZE_HEURISTIC, authoritative=False,
                 )
         except OSError:
             pass
         return ScanResult(
-            title=None, platform=None, era=None, confidence=0.0,
+            title=None, platform_name=None, platform=None, confidence=0.0,
             reason="no signal found",
             status=Status.NO_SIGNAL, method=Method.NONE,
         )
@@ -500,7 +479,7 @@ def _detect_file(path: Path, dir_cache: dict[Path, list[Path]] | None = None) ->
         return detect_exe(path)
 
     return ScanResult(
-        title=None, platform=None, era=None, confidence=0.0,
+        title=None, platform_name=None, platform=None, confidence=0.0,
         reason="no signal found",
         status=Status.NO_SIGNAL, method=Method.NONE,
     )

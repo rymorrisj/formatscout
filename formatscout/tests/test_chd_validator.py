@@ -30,8 +30,8 @@ def _write_image(tmp_path: Path, image: chd.ChdImage, *, version_field: int | No
     return path
 
 
-def _eras(result) -> list[str]:
-    return [candidate.era for candidate in result.candidates]
+def _platforms(result) -> list[str]:
+    return [candidate.platform for candidate in result.candidates]
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +124,7 @@ class TestDetectMagicCheck:
         result = _detect(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.NO_SIGNAL
         assert "magic" in result.reason.lower()
 
@@ -151,7 +151,7 @@ class TestDetectMagicCheck:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert "truncated" in result.reason.lower()
         assert [issue.code for issue in result.issues] == ["CHD_HEADER_TRUNCATED"]
@@ -165,7 +165,7 @@ class TestDetectMagicCheck:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert [issue.code for issue in result.issues] == ["CHD_HEADER_INVALID"]
 
@@ -181,7 +181,7 @@ class TestDetectVersion:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.container == "chd"
         assert result.candidates == ()
@@ -203,7 +203,7 @@ class TestDetectVersion:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.method == Method.STRUCTURAL
         assert result.authoritative is False
@@ -231,7 +231,7 @@ class TestDetectMetadataTagDispatch:
 
         result = _detect(path)
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.confidence == 0.85
         assert result.status == Status.GUESS
         assert result.method == Method.STRUCTURAL
@@ -241,7 +241,7 @@ class TestDetectMetadataTagDispatch:
 
     @pytest.mark.parametrize("tag", [chd.TAG_CHT2, chd.TAG_CHTR, chd.TAG_CHCD])
     @pytest.mark.parametrize("logical_bytes", [0, 700 * 1024 * 1024, 4 * 1024 * 1024 * 1024])
-    def test_cd_tags_give_candidates_never_an_era_whatever_the_logical_size(
+    def test_cd_tags_give_candidates_never_an_platform_whatever_the_logical_size(
         self, tmp_path: Path, tag: bytes, logical_bytes: int,
     ):
         """The old size guess (ps1 under 800 MiB or zero, ps2 above) is gone."""
@@ -250,13 +250,13 @@ class TestDetectMetadataTagDispatch:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.status == Status.CONTAINER_ONLY
         assert result.method == Method.STRUCTURAL
         assert result.authoritative is False
         assert result.container == "chd_cd"
-        assert _eras(result) == ["ps1", "ps2"]
+        assert _platforms(result) == ["ps1", "ps2"]
         assert result.issues == ()
 
     def test_dvd_tag_gives_ps2_xbox_xbox360_candidates(self, tmp_path: Path):
@@ -264,11 +264,11 @@ class TestDetectMetadataTagDispatch:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.method == Method.STRUCTURAL
         assert result.container == "chd_dvd"
-        assert _eras(result) == ["ps2", "xbox", "xbox360"]
+        assert _platforms(result) == ["ps2", "xbox", "xbox360"]
         assert "chd_meta_dvd" in result.evidence
 
     def test_unrecognised_tag_terminates_cleanly_with_zero_confidence(self, tmp_path: Path):
@@ -277,7 +277,7 @@ class TestDetectMetadataTagDispatch:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.status == Status.CONTAINER_ONLY
         assert result.container == "chd"
@@ -287,7 +287,7 @@ class TestDetectMetadataTagDispatch:
     def test_v5_without_metadata_is_container_only(self, tmp_path: Path):
         result = _detect(_write_image(tmp_path, chd.build_chd()))
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert result.container == "chd"
         assert result.issues == ()
@@ -297,7 +297,7 @@ class TestDetectMetadataTagDispatch:
 
         result = _detect(_write_image(tmp_path, image))
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.container == "chd_gd"
 
     def test_first_recognised_tag_wins(self, tmp_path: Path):
@@ -305,7 +305,7 @@ class TestDetectMetadataTagDispatch:
 
         result = _detect(_write_image(tmp_path, image))
 
-        assert result.era is None
+        assert result.platform is None
         assert result.container == "chd_cd"
 
 
@@ -325,8 +325,8 @@ class TestDetectCht2Payload:
 
         assert "chd_cht2_type_mode2_raw" in result.evidence
         assert "chd_cht2_subtype_none" in result.evidence
-        assert result.era is None
-        assert _eras(result) == ["ps1", "ps2"]
+        assert result.platform is None
+        assert _platforms(result) == ["ps1", "ps2"]
 
     def test_mode1_raw_type(self, tmp_path: Path):
         image = chd.build_chd(metadata=(chd.track_entry(chd.TAG_CHT2, track_type="MODE1_RAW"),))
@@ -384,7 +384,7 @@ class TestDetectCht2Payload:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.container == "chd"
 
 
@@ -407,7 +407,7 @@ class TestDetectMetadataChainProtection:
         result = _detect(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
         assert "no recognised platform metadata tag" in result.reason
 
     def test_two_entry_cycle_halts_instead_of_looping(self, tmp_path: Path):
@@ -427,7 +427,7 @@ class TestDetectMetadataChainProtection:
         result = _detect(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
 
     def test_next_offset_beyond_end_of_file_halts_instead_of_crashing(self, tmp_path: Path):
         meta_offset = fx.CHD_HEADER_SIZE
@@ -440,7 +440,7 @@ class TestDetectMetadataChainProtection:
         result = _detect(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
 
     def test_meta_offset_itself_beyond_end_of_file_halts_instead_of_crashing(self, tmp_path: Path):
         buf = fx.build_chd_header(meta_offset=10_000_000)  # far beyond this tiny file's length
@@ -450,7 +450,7 @@ class TestDetectMetadataChainProtection:
         result = _detect(path)
 
         assert result.confidence == 0.0
-        assert result.era is None
+        assert result.platform is None
 
     def test_missing_file_is_an_error_result_not_an_exception(self, tmp_path: Path):
         result = _detect(tmp_path / "missing.chd")

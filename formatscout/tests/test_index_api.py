@@ -34,7 +34,7 @@ _detector = importlib.import_module("formatscout.detector")
 _classify_module = importlib.import_module("formatscout.classify")
 _verify_module = importlib.import_module("formatscout.verify")
 
-_USER_INDEX = {"abc": {"title": "User Built", "platform": "Sony - PlayStation", "era": "ps1"}}
+_USER_INDEX = {"abc": {"title": "User Built", "platform_name": "Sony - PlayStation", "platform": "ps1"}}
 
 
 def _user_index(path: Path) -> Path:
@@ -148,9 +148,9 @@ class TestResolutionOrder:
     def test_title_match_resolves_its_own_index_path(self, tmp_path: Path, monkeypatch):
         monkeypatch.setenv(INDEX_PATH_ENV, str(fx.write_synthetic_index(tmp_path)))
 
-        matches = fuzzy_title_match(fx.TITLE_QUERY_ABOVE_THRESHOLD, eras=["ps1"])
+        matches = fuzzy_title_match(fx.TITLE_QUERY_ABOVE_THRESHOLD, platforms=["ps1"])
 
-        assert matches and (matches[0].era, matches[0].title) == ("ps1", fx.TITLE_MATCH_INDEXED_TITLE)
+        assert matches and (matches[0].platform, matches[0].title) == ("ps1", fx.TITLE_MATCH_INDEXED_TITLE)
 
     def test_detect_rejects_a_malformed_index_path_argument(self, tmp_path: Path):
         with pytest.raises(ValueError):
@@ -239,7 +239,7 @@ class TestLazyHome:
             _classify_module.classify(game, "t", "ps1", strict=True)
 
         scan = _detector.detect(_game(tmp_path, b"\x00" * 16, "x.nes"))
-        assert scan.era == "nes"
+        assert scan.platform == "nes"
         assert [issue.code for issue in scan.issues] == ["INDEX_UNAVAILABLE"]
 
         with pytest.raises(IndexUnavailable):
@@ -280,12 +280,11 @@ class TestPublicTypes:
             assert hasattr(formatscout, name)
         assert formatscout.ensure_index is importlib.import_module("formatscout.index").ensure_index
 
-    def test_version_is_0_2_0_in_package_and_pyproject(self):
-        assert formatscout.__version__ == "0.2.0"
+    def test_version_matches_pyproject(self):
         pyproject = Path(formatscout.__file__).resolve().parent.parent / "pyproject.toml"
         if not pyproject.exists():
             pytest.skip("pyproject.toml not next to the package (installed copy)")
-        assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == "0.2.0"
+        assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == formatscout.__version__
 
 
 # ---------------------------------------------------------------------------
@@ -324,6 +323,16 @@ class TestEnsureIndexDefaultCache:
         assert ensure_index(env.index_path) == env.index_path
         assert env.opener.calls == 1
 
+    def test_tampering_that_keeps_size_and_mtime_is_caught(self, env: _Env):
+        tampered = _PAYLOAD[:-1] + b" "
+        _install_managed(env, tampered)
+
+        assert ensure_index() == env.index_path
+
+        assert env.opener.calls == 1
+        assert env.index_path.with_name("hash_index.json.corrupt").read_bytes() == tampered
+        assert env.index_path.read_bytes() == _PAYLOAD
+
     def test_modified_managed_cache_is_quarantined_and_redownloaded(self, env: _Env):
         _install_managed(env)
         env.index_path.write_bytes(b"{ tampered")
@@ -334,11 +343,12 @@ class TestEnsureIndexDefaultCache:
         assert env.index_path.with_name("hash_index.json.corrupt").read_bytes() == b"{ tampered"
         assert env.index_path.read_bytes() == _PAYLOAD
 
-    def test_user_supplied_cache_without_sidecar_is_left_alone(self, env: _Env):
+    def test_user_supplied_cache_is_refused_and_left_in_place(self, env: _Env):
         _user_index(env.index_path)
         before = env.index_path.read_bytes()
 
-        assert ensure_index() == env.index_path
+        with pytest.raises(IndexIntegrityError, match="user-supplied"):
+            ensure_index()
 
         assert env.opener.calls == 0
         assert env.index_path.read_bytes() == before
@@ -672,14 +682,19 @@ class TestUncheckedAndStrict:
         assert _classify_module.classify(_game(tmp_path), "t", "ps1", index_path=good, strict=True).status == "verified"
         assert _verify_module.verify(_game(tmp_path), _SHA1, index_path=good, strict=True).status == "matched"
 
-    def test_missing_custom_index_is_still_an_empty_index_even_when_strict(self, tmp_path: Path):
+    def test_missing_custom_index_is_unchecked_and_raises_when_strict(self, tmp_path: Path):
         missing = tmp_path / "never_built.json"
         game = _game(tmp_path)
 
-        classified = _classify_module.classify(game, "t", "ps1", index_path=missing, strict=True)
-        assert classified.status == "not_in_index"
-        assert [issue.code for issue in classified.issues] == ["INDEX_MISSING"]
-        assert _verify_module.verify(game, _SHA1, index_path=missing, strict=True).status == "not_in_index"
+        classified = _classify_module.classify(game, "t", "ps1", index_path=missing)
+        verified = _verify_module.verify(game, _SHA1, index_path=missing)
+        for result in (classified, verified):
+            assert (result.status, result.computed_sha1) == ("unchecked", _SHA1)
+            assert [issue.code for issue in result.issues] == ["INDEX_MISSING"]
+        with pytest.raises(IndexUnavailable, match="never_built"):
+            _classify_module.classify(game, "t", "ps1", index_path=missing, strict=True)
+        with pytest.raises(IndexUnavailable, match="never_built"):
+            _verify_module.verify(game, _SHA1, index_path=missing, strict=True)
 
     def test_unreadable_file_keeps_its_existing_behavior(self, tmp_path: Path):
         missing_file = tmp_path / "gone.bin"
@@ -724,14 +739,14 @@ class TestUncheckedAndStrict:
     def test_detect_adds_one_index_unavailable_issue_next_to_the_warning(self, tmp_path: Path):
         scan = _detector.detect(_game(tmp_path, fx.NES_HEADER_BLOB), index_path=_corrupt_index(tmp_path))
 
-        assert scan.era == "nes"
+        assert scan.platform == "nes"
         assert [issue.code for issue in scan.issues] == ["INDEX_UNAVAILABLE"]
         assert scan.issues[0].message in scan.warnings
         assert scan.issues[0].message.startswith("hash index unavailable: ")
 
-    def test_missing_custom_index_stays_quiet_in_detect(self, tmp_path: Path):
+    def test_missing_custom_index_is_reported_by_detect(self, tmp_path: Path):
         scan = _detector.detect(_game(tmp_path, fx.NES_HEADER_BLOB), index_path=tmp_path / "nowhere" / "x.json")
 
-        assert scan.era == "nes"
-        assert scan.issues == ()  # a missing custom index is not a failure
+        assert scan.platform == "nes"
+        assert [issue.code for issue in scan.issues] == ["INDEX_MISSING"]
         assert not any(w.startswith("hash index unavailable") for w in scan.warnings)

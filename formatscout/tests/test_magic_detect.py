@@ -38,9 +38,9 @@ class TestDetectFromMagicContinueVsReturn:
         path = tmp_path / "ambiguous_then_dreamcast.bin"
         path.write_bytes(bytes(blob))
 
-        era, reason = detect_from_magic(path, "bin")
+        platform, reason = detect_from_magic(path, "bin")
 
-        assert era == "dreamcast"
+        assert platform == "dreamcast"
         assert reason != ""
 
     def test_pc_bin_cue_image_with_pvd_but_no_system_cnf_is_not_ps1(self, tmp_path: Path):
@@ -77,10 +77,10 @@ class TestDetectFromMagicContinueVsReturn:
             encoding="utf-8",
         )
 
-        era, reason = detect_from_magic(path, "bin")
+        platform, reason = detect_from_magic(path, "bin")
 
-        assert era != "ps1"
-        assert era is None
+        assert platform != "ps1"
+        assert platform is None
         assert reason == ""
 
     def test_pure_ambiguous_sync_with_no_further_match_returns_none(self, tmp_path: Path):
@@ -93,9 +93,9 @@ class TestDetectFromMagicContinueVsReturn:
         path = tmp_path / "ambiguous_only.bin"
         path.write_bytes(fx.CDROM_SYNC_AMBIGUOUS_BLOB)
 
-        era, reason = detect_from_magic(path, "bin")
+        platform, reason = detect_from_magic(path, "bin")
 
-        assert era is None
+        assert platform is None
         assert reason == ""
 
 
@@ -105,40 +105,40 @@ class TestDetectFromMagicPerSignature:
 
         path = tmp_path / "game.bin"
         path.write_bytes(fx.N64_BIG_ENDIAN_BLOB)
-        era, _ = detect_from_magic(path, "bin")
-        assert era == "n64"
+        platform, _ = detect_from_magic(path, "bin")
+        assert platform == "n64"
 
     def test_n64_byteswapped(self, tmp_path: Path):
         from formatscout.magic.magic_detect import detect_from_magic
 
         path = tmp_path / "game.bin"
         path.write_bytes(fx.N64_BYTESWAPPED_BLOB)
-        era, _ = detect_from_magic(path, "bin")
-        assert era == "n64"
+        platform, _ = detect_from_magic(path, "bin")
+        assert platform == "n64"
 
     def test_n64_little_endian(self, tmp_path: Path):
         from formatscout.magic.magic_detect import detect_from_magic
 
         path = tmp_path / "game.bin"
         path.write_bytes(fx.N64_LITTLE_ENDIAN_BLOB)
-        era, _ = detect_from_magic(path, "bin")
-        assert era == "n64"
+        platform, _ = detect_from_magic(path, "bin")
+        assert platform == "n64"
 
     def test_nes(self, tmp_path: Path):
         from formatscout.magic.magic_detect import detect_from_magic
 
         path = tmp_path / "game.bin"
         path.write_bytes(fx.NES_HEADER_BLOB)
-        era, _ = detect_from_magic(path, "bin")
-        assert era == "nes"
+        platform, _ = detect_from_magic(path, "bin")
+        assert platform == "nes"
 
     def test_dreamcast(self, tmp_path: Path):
         from formatscout.magic.magic_detect import detect_from_magic
 
         path = tmp_path / "game.bin"
         path.write_bytes(fx.DREAMCAST_IP_BIN_BLOB)
-        era, _ = detect_from_magic(path, "bin")
-        assert era == "dreamcast"
+        platform, _ = detect_from_magic(path, "bin")
+        assert platform == "dreamcast"
 
 
 # ---------------------------------------------------------------------------

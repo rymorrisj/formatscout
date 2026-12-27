@@ -1,10 +1,12 @@
 from pathlib import Path
 
 from .hashing import hash_lookup as _hash_lookup
-from .index_errors import INDEX_UNAVAILABLE, IndexUnavailable
+from .index_errors import IndexUnavailable
 from .index_path import coerce_index_path, resolve_index_path
-from .result import Issue, VerifyResult
+from .result import Issue, IssueCode, VerifyResult
 from .utils.text import one_line
+
+__all__ = ["verify"]
 
 # Override hook for the index path (None: explicit argument, then
 # FORMATSCOUT_INDEX_PATH, then the default cache; see index_path.py). The test
@@ -31,29 +33,29 @@ def verify(
     be obtained or used (offline mode, backoff, a failed download, an
     oversized or corrupt index) returns status="unchecked" with an
     INDEX_UNAVAILABLE issue (computed_sha1 is still set), or raises
-    IndexUnavailable with strict=True. A missing custom index file
-    (FileNotFoundError) is treated as an empty index.
+    IndexUnavailable with strict=True. A missing custom index file is handled
+    the same way, with the code INDEX_MISSING.
     """
     explicit_index = coerce_index_path(index_path)
     computed_sha1 = _hash_lookup.hash_file(path).sha1
 
     try:
         resolved_index = resolve_index_path(explicit_index, override=_INDEX_PATH)
-        try:
-            index, _md5_index, _crc32_index = _hash_lookup.load_index(resolved_index)
-        except FileNotFoundError:
-            index = {}
-    except IndexUnavailable as exc:
+        index, _md5_index, _crc32_index = _hash_lookup.load_index(resolved_index)
+    except (IndexUnavailable, FileNotFoundError) as exc:  # the latter: no file at a custom path
+        missing = isinstance(exc, FileNotFoundError)
         if strict:
+            if missing:
+                raise IndexUnavailable(str(exc)) from exc
             raise
-        reason = f"hash index unavailable: {one_line(str(exc))}"
+        reason = f"hash index unavailable: {one_line(str(exc), limit=300)}"
         _hash_lookup._report_index_failure(f"{reason} (while verifying {str(path)!r})")
         return VerifyResult(
             status="unchecked",
             computed_sha1=computed_sha1,
             expected_sha1=expected_sha1,
             reason=reason,
-            issues=(Issue(INDEX_UNAVAILABLE, reason),),
+            issues=(Issue(IssueCode.INDEX_MISSING if missing else IssueCode.INDEX_UNAVAILABLE, reason),),
         )
 
     if computed_sha1 not in index:
@@ -62,6 +64,16 @@ def verify(
             computed_sha1=computed_sha1,
             expected_sha1=expected_sha1,
             reason=f"sha1 {computed_sha1} not found in hash_index.json",
+        )
+
+    conflict = _hash_lookup.size_conflict(index[computed_sha1], path)
+    if conflict is not None:
+        return VerifyResult(
+            status="mismatched",
+            computed_sha1=computed_sha1,
+            expected_sha1=expected_sha1,
+            reason=conflict,
+            issues=(Issue(IssueCode.SIZE_MISMATCH, conflict),),
         )
 
     if computed_sha1 == expected_sha1:

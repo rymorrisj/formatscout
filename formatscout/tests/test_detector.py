@@ -1,17 +1,15 @@
 """Tests for formatscout.detector, the package's public detect() entry point.
 
-Three things are covered here, none of which had any coverage before:
+Two things are covered here, none of which had any coverage before:
 
   1. The suffix dispatch table in _detect_file(), every branch of it. Branches
-     that resolve inline (extension-only eras, .gdi/.cdi, .img) are driven with
+     that resolve inline (extension-only platforms, .gdi/.cdi, .img) are driven with
      real files; branches that delegate to another module (.iso, .cue, .chd,
      .exe, and the directory path) are driven with a monkeypatched delegate,
      since each of those has its own dedicated test file already and what is
      unproven here is the routing, not the delegate's own logic.
   2. detect()'s fail-soft contract: it must never raise, any unexpected error
      becomes a zero-confidence ScanResult carrying the message as a warning.
-  3. _compute_requires_install(), including the directory case that depends on
-     utils.blocklist.
 
 Every test points detector._INDEX_PATH at a nonexistent tmp_path file via
 fx.patch_detector_index(), so the real ~88MB hash_index.json is never read.
@@ -39,9 +37,9 @@ def _no_index(monkeypatch, tmp_path: Path) -> None:
     fx.patch_detector_index(monkeypatch, tmp_path / "no_such_index.json")
 
 
-def _scan(era=None, confidence=0.0, reason="sentinel"):
+def _scan(platform=None, confidence=0.0, reason="sentinel"):
     from formatscout.result import ScanResult
-    return ScanResult(title=None, platform=None, era=era, confidence=confidence, reason=reason)
+    return ScanResult(title=None, platform_name=None, platform=platform, confidence=confidence, reason=reason)
 
 
 # ---------------------------------------------------------------------------
@@ -54,7 +52,7 @@ class TestPathPreconditions:
 
         result = _detect(tmp_path / "ghost.iso")
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.reason == "path does not exist"
 
@@ -74,7 +72,7 @@ class TestPathPreconditions:
 
         result = _detect(target)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.reason == "path is neither a file nor a directory"
 
@@ -85,7 +83,7 @@ class TestPathPreconditions:
 
 class TestExtensionOnlyDispatch:
     @pytest.mark.parametrize(
-        "filename,expected_era",
+        "filename,expected_platform",
         [
             ("game.xiso", "xbox"),
             ("game.xex", "xbox360"),
@@ -100,8 +98,8 @@ class TestExtensionOnlyDispatch:
             ("game.pkg", "ps3"),
         ],
     )
-    def test_extension_resolves_era_at_confidence_0_7(
-        self, tmp_path: Path, monkeypatch, filename: str, expected_era: str,
+    def test_extension_resolves_platform_at_confidence_0_7(
+        self, tmp_path: Path, monkeypatch, filename: str, expected_platform: str,
     ):
         _no_index(monkeypatch, tmp_path)
         path = tmp_path / filename
@@ -109,9 +107,8 @@ class TestExtensionOnlyDispatch:
 
         result = _detect(path)
 
-        assert result.era == expected_era
+        assert result.platform == expected_platform
         assert result.confidence == 0.7
-        assert result.requires_install is False
 
     @pytest.mark.parametrize("suffix", [".SFC", ".Nes", ".XISO"])
     def test_suffix_match_is_case_insensitive(self, tmp_path: Path, monkeypatch, suffix: str):
@@ -119,7 +116,7 @@ class TestExtensionOnlyDispatch:
         path = tmp_path / f"game{suffix}"
         path.write_bytes(b"\x00" * 64)
 
-        assert _detect(path).era is not None
+        assert _detect(path).platform is not None
 
     def test_nds_is_explicitly_unsupported(self, tmp_path: Path, monkeypatch):
         _no_index(monkeypatch, tmp_path)
@@ -128,7 +125,7 @@ class TestExtensionOnlyDispatch:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert "not supported" in result.reason
         assert result.warnings
@@ -140,7 +137,7 @@ class TestExtensionOnlyDispatch:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.reason == "no signal found"
 
@@ -158,7 +155,7 @@ class TestGdiCdiDispatch:
 
         result = _detect(path)
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.confidence == 0.9
 
     @pytest.mark.parametrize("suffix", [".gdi", ".cdi"])
@@ -171,40 +168,22 @@ class TestGdiCdiDispatch:
 
         result = _detect(path)
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.confidence == 0.5
         assert result.warnings
 
 
 class TestImgDispatch:
-    def test_small_img_is_dos_and_flags_requires_install(self, tmp_path: Path, monkeypatch):
-        """Under 800 MB resolves era=dos, and _compute_requires_install()'s
-        .img rule (under 2 MB) then fires on top of it, a floppy image.
-        """
+    def test_small_img_is_dos(self, tmp_path: Path, monkeypatch):
         _no_index(monkeypatch, tmp_path)
         path = tmp_path / "disk1.img"
         path.write_bytes(b"\x00" * 1024)
 
         result = _detect(path)
 
-        assert result.era == "dos"
+        assert result.platform == "dos"
         assert result.confidence == 0.35
         assert result.warnings
-        assert result.requires_install is True
-
-    def test_img_over_2mb_is_still_dos_but_not_an_install(self, tmp_path: Path, monkeypatch):
-        """Same era=dos branch, but past the 2 MB floppy cutoff, so this is
-        treated as playable media rather than installer media.
-        """
-        _no_index(monkeypatch, tmp_path)
-        path = tmp_path / "big.img"
-        path.touch()
-        os.truncate(path, 8 * 1024 * 1024)
-
-        result = _detect(path)
-
-        assert result.era == "dos"
-        assert result.requires_install is False
 
     def test_img_at_or_over_800mb_returns_no_signal(self, tmp_path: Path, monkeypatch):
         _no_index(monkeypatch, tmp_path)
@@ -214,9 +193,8 @@ class TestImgDispatch:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
-        assert result.requires_install is False
 
 
 class TestBinDispatch:
@@ -243,7 +221,7 @@ class TestBinDispatch:
 
         result = _detect(path)
 
-        assert result.era == "n64"
+        assert result.platform == "n64"
         assert result.confidence == 0.9
 
 
@@ -266,7 +244,7 @@ class TestDelegatingDispatch:
         from formatscout import detector
 
         _no_index(monkeypatch, tmp_path)
-        sentinel = _scan(era="dreamcast", confidence=1.0)
+        sentinel = _scan(platform="dreamcast", confidence=1.0)
         captured: dict = {}
 
         def _fake(path, *args):
@@ -286,7 +264,7 @@ class TestDelegatingDispatch:
         from formatscout import detector
 
         _no_index(monkeypatch, tmp_path)
-        sentinel = _scan(era="winxp", confidence=0.6)
+        sentinel = _scan(platform="winxp", confidence=0.6)
         captured: dict = {}
 
         def _fake(path):
@@ -314,7 +292,7 @@ class TestDelegatingDispatch:
 
         def _fake_cue(path, dir_cache=None):
             captured["dir_cache"] = dir_cache
-            return _scan(era="ps1", confidence=0.5)
+            return _scan(platform="ps1", confidence=0.5)
 
         monkeypatch.setattr(detector, "detect_cue", _fake_cue)
         path = tmp_path / "game.cue"
@@ -333,7 +311,7 @@ class TestDelegatingDispatch:
 
         def _fake_cue(path, dir_cache=None):
             captured["dir_cache"] = dir_cache
-            return _scan(era="ps1", confidence=0.5)
+            return _scan(platform="ps1", confidence=0.5)
 
         monkeypatch.setattr(detector, "detect_cue", _fake_cue)
         path = tmp_path / "game.cue"
@@ -351,7 +329,7 @@ class TestDelegatingDispatch:
 class TestHashTier:
     def test_hash_hit_short_circuits_the_suffix_dispatch_entirely(self, tmp_path: Path, monkeypatch):
         """The file is named .nes, which the suffix table would resolve to
-        era=nes at 0.7. Its bytes are an indexed ps1 entry, so a Tier-1 hit
+        platform=nes at 0.7. Its bytes are an indexed ps1 entry, so a Tier-1 hit
         must win and return before _detect_file() is ever reached.
         """
         index_path = fx.write_synthetic_index(tmp_path)
@@ -362,7 +340,7 @@ class TestHashTier:
 
         result = _detect(path)
 
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
         assert result.confidence == 1.0
         assert "sha1 match" in result.reason
 
@@ -377,29 +355,8 @@ class TestHashTier:
 
         result = _detect(path)
 
-        assert result.era == "nes"
+        assert result.platform == "nes"
         assert result.confidence == 0.7
-
-    def test_requires_install_is_stamped_on_the_hash_tier_result_too(self, tmp_path: Path, monkeypatch):
-        """The Tier-1 early return has its own _compute_requires_install()
-        call, separate from the one at the end of _detect(). A dos-era hash
-        hit on a .iso must still come back flagged.
-        """
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(
-            detector._hash_lookup, "lookup",
-            lambda path, index_path: _scan(era="dos", confidence=1.0, reason="sha1 match: fake"),
-        )
-        path = tmp_path / "game.iso"
-        path.write_bytes(b"\x00" * 64)
-
-        result = _detect(path)
-
-        assert result.era == "dos"
-        assert result.confidence == 1.0
-        assert result.requires_install is True
 
     def test_hash_lookup_error_on_a_directory_is_swallowed(self, tmp_path: Path, monkeypatch):
         """Handing detect() a directory makes the Tier-1 hash read fail by
@@ -408,11 +365,11 @@ class TestHashTier:
         from formatscout import detector
 
         _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(era="win98", confidence=0.6))
+        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(platform="win98", confidence=0.6))
         target = tmp_path / "game_dir"
         target.mkdir()
 
-        assert _detect(target).era == "win98"
+        assert _detect(target).platform == "win98"
 
 
 # ---------------------------------------------------------------------------
@@ -429,12 +386,12 @@ def _ps1_raw_bin() -> bytes:
     return build_iso({}, system_cnf=_PS1_CNF, system_id="PLAYSTATION", volume_id="FSPS", framing="mode2_form1")
 
 
-def _weak_hash_index(tmp_path: Path, content: bytes, era: str, kind: str = "md5") -> Path:
+def _weak_hash_index(tmp_path: Path, content: bytes, platform: str, kind: str = "md5") -> Path:
     """Index whose only entry matches *content* by md5 (or crc32) alone: its
     sha1 key is unrelated, so lookup() reports an md5/crc32 hit."""
     from formatscout.tests.builders import index as index_builder
     hashes = fx.hashes_for(content)
-    entry = index_builder.IndexEntry("f" * 40, "Weak Hash Game (USA)", era, "Synthetic Platform", **{kind: hashes[kind]})
+    entry = index_builder.IndexEntry("f" * 40, "Weak Hash Game (USA)", platform, "Synthetic Platform", size=len(content), **{kind: hashes[kind]})
     index_dir = tmp_path / "idx"
     index_dir.mkdir()
     return index_builder.write_index_v1(index_dir / "index.json", [entry])
@@ -456,7 +413,7 @@ class TestWeakHashCorroboration:
 
         result = _detect(path)
 
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
         assert result.method == Method(f"hash_{kind}")
         assert (result.status, result.authoritative) == (Status.GUESS, False)
         assert result.confidence == confidence
@@ -474,7 +431,7 @@ class TestWeakHashCorroboration:
 
         result = _detect(path)
 
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
         assert result.method == Method.SYSTEM_CNF
         assert result.authoritative is False
         assert "md5_index_match" in result.evidence
@@ -493,7 +450,7 @@ class TestWeakHashCorroboration:
 
         result = _detect(path)
 
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
         assert result.method == Method.SYSTEM_CNF
         assert _codes(result) == [IssueCode.CONFLICTING_EVIDENCE]
         assert result.issues[0].message in result.warnings
@@ -510,7 +467,7 @@ class TestWeakHashCorroboration:
 
         result = _detect(path)
 
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         assert (result.method, result.status, result.authoritative) == (Method.HASH_MD5, Status.GUESS, False)
         assert result.container == "bin_cue"
         assert result.confidence == 0.85
@@ -526,12 +483,12 @@ class TestWeakHashCorroboration:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.AMBIGUOUS
         assert IssueCode.CONFLICTING_EVIDENCE in _codes(result)
 
     def test_extension_guess_does_not_overrule_the_hit(self, tmp_path: Path, monkeypatch):
-        """An extension-only era is not structural evidence: the hit stays the
+        """An extension-only platform is not structural evidence: the hit stays the
         answer (weakly), and the disagreement is reported."""
         from formatscout.result import IssueCode, Method
 
@@ -542,7 +499,7 @@ class TestWeakHashCorroboration:
 
         result = _detect(path)
 
-        assert result.era == "ps1"
+        assert result.platform == "ps1"
         assert result.method == Method.HASH_MD5
         assert {IssueCode.HASH_WEAK, IssueCode.CONFLICTING_EVIDENCE} <= set(_codes(result))
 
@@ -561,28 +518,7 @@ class TestWeakHashCorroboration:
 
         result = _detect(path)
 
-        assert (result.era, result.method, result.authoritative) == ("ps1", Method.HASH_SHA1, True)
-
-    def test_requires_install_follows_the_weak_hit_era(self, tmp_path: Path, monkeypatch):
-        from formatscout import detector
-        from formatscout.result import Method, ScanResult
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(
-            detector._hash_lookup, "lookup",
-            lambda path, index_path: ScanResult(
-                title="DOS Thing", platform=None, era="dos", confidence=0.85, reason="md5 match: fake",
-                method=Method.HASH_MD5,
-            ),
-        )
-        monkeypatch.setattr(detector, "detect_iso", lambda path: _scan())
-        path = tmp_path / "game.iso"
-        path.write_bytes(b"\x00" * 64)
-
-        result = _detect(path)
-
-        assert result.era == "dos"
-        assert result.requires_install is True
+        assert (result.platform, result.method, result.authoritative) == ("ps1", Method.HASH_SHA1, True)
 
     def test_dispatch_error_after_a_weak_hit_keeps_the_hit(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
@@ -592,7 +528,7 @@ class TestWeakHashCorroboration:
         monkeypatch.setattr(
             detector._hash_lookup, "lookup",
             lambda path, index_path: ScanResult(
-                title="Thing", platform=None, era="ps2", confidence=0.75, reason="crc32 match: fake",
+                title="Thing", platform_name=None, platform="ps2", confidence=0.75, reason="crc32 match: fake",
                 method=Method.HASH_CRC32,
             ),
         )
@@ -606,7 +542,7 @@ class TestWeakHashCorroboration:
 
         result = _detect(path)
 
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         assert result.reason != "unexpected detection error"
         assert IssueCode.HASH_WEAK in _codes(result)
 
@@ -615,22 +551,22 @@ class TestWeakHashCorroboration:
 # CHD candidate resolution by filename title (container_only + candidates)
 # ---------------------------------------------------------------------------
 
-def _chd_container_only(eras=("ps1", "ps2"), container="chd_cd"):
+def _chd_container_only(platforms=("ps1", "ps2"), container="chd_cd"):
     """What detect_chd() returns for a CD/DVD-tagged CHD per the lane
-    interface: era None, container_only, candidate eras."""
+    interface: platform None, container_only, candidate platforms."""
     from formatscout.result import Candidate, Method, ScanResult, Status, Tier
     return ScanResult(
-        title=None, platform=None, era=None, confidence=0.0, reason="CHD CD track metadata, platform unknown",
+        title=None, platform_name=None, platform=None, confidence=0.0, reason="CHD CD track metadata, platform unknown",
         status=Status.CONTAINER_ONLY, method=Method.STRUCTURAL, container=container,
-        candidates=tuple(Candidate(era, Tier.WEAK) for era in eras),
+        candidates=tuple(Candidate(platform, Tier.WEAK) for platform in platforms),
     )
 
 
 def _title_index(tmp_path: Path, titles) -> Path:
     from formatscout.tests.builders import index as index_builder
     entries = [
-        index_builder.IndexEntry(f"{n:040x}", title, era, platform)
-        for n, (title, era, platform) in enumerate(titles, start=1)
+        index_builder.IndexEntry(f"{n:040x}", title, platform, platform_name)
+        for n, (title, platform, platform_name) in enumerate(titles, start=1)
     ]
     index_dir = tmp_path / "idx"
     index_dir.mkdir()
@@ -646,7 +582,7 @@ def _chd_file(tmp_path: Path, name: str) -> Path:
 
 
 class TestChdTitleResolution:
-    def test_single_candidate_era_match_resolves_as_title_match(self, tmp_path: Path, monkeypatch):
+    def test_single_candidate_platform_match_resolves_as_title_match(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
         from formatscout.result import Method, Status
 
@@ -655,7 +591,7 @@ class TestChdTitleResolution:
 
         result = _detect(_chd_file(tmp_path, "Ico (USA).chd"))
 
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         assert (result.method, result.status, result.authoritative) == (Method.TITLE_MATCH, Status.GUESS, False)
         assert result.reason == "title match in Sony - PlayStation 2 index (hash lookup unavailable for CHD)"
         assert result.title == "Ico (USA)"
@@ -681,9 +617,9 @@ class TestChdTitleResolution:
         fx.patch_detector_index(monkeypatch, _title_index(tmp_path, [("Ico (USA)", "ps2", "Sony - PlayStation 2")]))
         monkeypatch.setattr(detector, "detect_chd", lambda path: _chd_container_only())
 
-        assert _detect(_chd_file(tmp_path, "Ico - Disc 1.chd")).era == "ps2"
+        assert _detect(_chd_file(tmp_path, "Ico - Disc 1.chd")).platform == "ps2"
 
-    def test_several_matching_eras_stay_ambiguous(self, tmp_path: Path, monkeypatch):
+    def test_several_matching_platforms_stay_ambiguous(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
         from formatscout.result import IssueCode, Status
 
@@ -694,7 +630,7 @@ class TestChdTitleResolution:
 
         result = _detect(_chd_file(tmp_path, "Ico (USA).chd"))
 
-        assert result.era is None
+        assert result.platform is None
         assert result.status == Status.CONTAINER_ONLY
         assert [issue.code for issue in result.issues] == [IssueCode.AMBIGUOUS_CONTAINER]
 
@@ -707,7 +643,7 @@ class TestChdTitleResolution:
 
         result = _detect(_chd_file(tmp_path, "Ico (USA).chd"))
 
-        assert (result.era, result.status, result.issues) == (None, Status.CONTAINER_ONLY, ())
+        assert (result.platform, result.status, result.issues) == (None, Status.CONTAINER_ONLY, ())
 
     def test_no_match_leaves_the_result_unchanged(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
@@ -718,7 +654,7 @@ class TestChdTitleResolution:
 
         result = _detect(_chd_file(tmp_path, "Something Else.chd"))
 
-        assert (result.era, result.method, result.issues) == (None, Method.STRUCTURAL, ())
+        assert (result.platform, result.method, result.issues) == (None, Method.STRUCTURAL, ())
 
     def test_unavailable_index_adds_only_the_existing_issue(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
@@ -729,11 +665,11 @@ class TestChdTitleResolution:
 
         result = _detect(_chd_file(tmp_path, "Ico (USA).chd"))
 
-        assert result.era is None
+        assert result.platform is None
         assert [issue.code for issue in result.issues] == ["INDEX_UNAVAILABLE"]
         assert len(result.warnings) == 1
 
-    def test_missing_index_skips_silently(self, tmp_path: Path, monkeypatch):
+    def test_missing_index_is_reported_as_an_issue(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
 
         _no_index(monkeypatch, tmp_path)
@@ -741,7 +677,8 @@ class TestChdTitleResolution:
 
         result = _detect(_chd_file(tmp_path, "Ico (USA).chd"))
 
-        assert (result.era, result.issues) == (None, ())
+        assert result.platform is None
+        assert _codes(result) == ["INDEX_MISSING"]
 
     def test_title_match_error_never_escapes_detect(self, tmp_path: Path, monkeypatch):
         from formatscout import detector
@@ -756,7 +693,7 @@ class TestChdTitleResolution:
 
         result = _detect(_chd_file(tmp_path, "Ico (USA).chd"))
 
-        assert result.era is None
+        assert result.platform is None
         assert result.reason != "unexpected detection error"
 
 
@@ -769,20 +706,20 @@ _CLAIM_TITLE = "Claimed Game (USA)"
 
 
 def _claim_chd(
-    tmp_path: Path, monkeypatch, claimed_era: str, metadata=(), *, name: str = "game.chd", titles=(),
+    tmp_path: Path, monkeypatch, claimed_platform: str, metadata=(), *, name: str = "game.chd", titles=(),
 ) -> Path:
     """A real v5 CHD named *name* whose header rawsha1 is a key of an index
-    naming *claimed_era*, with *metadata* as its metadata chain. *titles*
-    ((title, era, platform) tuples) adds further, unrelated index entries."""
+    naming *claimed_platform*, with *metadata* as its metadata chain. *titles*
+    ((title, platform, platform) tuples) adds further, unrelated index entries."""
     from formatscout.tests.builders import chd
     from formatscout.tests.builders import index as index_builder
 
     index_dir = tmp_path / "claim_idx"
     index_dir.mkdir()
-    entries = [index_builder.IndexEntry(_CLAIM_RAWSHA1.hex(), _CLAIM_TITLE, claimed_era, "Synthetic Platform")]
+    entries = [index_builder.IndexEntry(_CLAIM_RAWSHA1.hex(), _CLAIM_TITLE, claimed_platform, "Synthetic Platform")]
     entries += [
-        index_builder.IndexEntry(f"{n:040x}", title, era, platform)
-        for n, (title, era, platform) in enumerate(titles, start=1)
+        index_builder.IndexEntry(f"{n:040x}", title, platform, platform_name)
+        for n, (title, platform, platform_name) in enumerate(titles, start=1)
     ]
     index_path = index_builder.write_index_v1(index_dir / "index.json", entries)
     fx.patch_detector_index(monkeypatch, index_path)
@@ -830,7 +767,7 @@ class TestChdHeaderClaim:
 
         result = _detect(_claim_chd(tmp_path, monkeypatch, "dreamcast", [_gd_tag()]))
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert (result.method, result.status, result.authoritative) == (Method.STRUCTURAL, Status.GUESS, False)
         assert result.confidence == 0.85
         assert result.container == "chd_gd"
@@ -840,29 +777,29 @@ class TestChdHeaderClaim:
         assert _codes(result) == [IssueCode.CLAIM_UNVERIFIED]
 
     @pytest.mark.parametrize(
-        "tag, claimed_era",
+        "tag, claimed_platform",
         [(_cd_tag, "ps1"), (_dvd_tag, "xbox"), (_gd_tag, "dreamcast")],
         ids=["cd", "dvd", "gd"],
     )
     def test_agreeing_claim_keeps_the_tag_only_confidence_and_status(
-        self, tmp_path: Path, monkeypatch, tag, claimed_era: str,
+        self, tmp_path: Path, monkeypatch, tag, claimed_platform: str,
     ):
         """Same file with and without its claim in the index: the claim adds
         evidence and CLAIM_UNVERIFIED, never confidence, status or authority."""
         from formatscout.iso_detect import detect_chd
         from formatscout.result import IssueCode
 
-        path = _claim_chd(tmp_path, monkeypatch, claimed_era, [tag()])
+        path = _claim_chd(tmp_path, monkeypatch, claimed_platform, [tag()])
         tag_only = detect_chd(path)
 
         result = _detect(path)
 
         assert result.confidence == tag_only.confidence
         assert result.confidence < 1.0
-        assert (result.status, result.method, result.era) == (tag_only.status, tag_only.method, tag_only.era)
+        assert (result.status, result.method, result.platform) == (tag_only.status, tag_only.method, tag_only.platform)
         assert result.authoritative is False
         assert result.container == tag_only.container
-        assert [c.era for c in result.candidates] == [c.era for c in tag_only.candidates]
+        assert [c.platform for c in result.candidates] == [c.platform for c in tag_only.candidates]
         assert "chd_rawsha1_index_match" in result.evidence
         assert IssueCode.CLAIM_UNVERIFIED in _codes(result)
         assert IssueCode.CONFLICTING_EVIDENCE not in _codes(result)
@@ -872,7 +809,7 @@ class TestChdHeaderClaim:
 
         result = _detect(_claim_chd(tmp_path, monkeypatch, "ps2", [_gd_tag()]))
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert result.method == Method.STRUCTURAL
         assert result.container == "chd_gd"
         assert _codes(result) == [IssueCode.CONFLICTING_EVIDENCE]
@@ -880,53 +817,53 @@ class TestChdHeaderClaim:
         assert result.title is None
 
     @pytest.mark.parametrize(
-        "tag, claimed_era, container",
+        "tag, claimed_platform, container",
         [(_cd_tag, "ps2", "chd_cd"), (_cd_tag, "ps1", "chd_cd"), (_dvd_tag, "xbox", "chd_dvd")],
     )
-    def test_claim_inside_tag_candidates_sets_no_era(
-        self, tmp_path: Path, monkeypatch, tag, claimed_era: str, container: str,
+    def test_claim_inside_tag_candidates_sets_no_platform(
+        self, tmp_path: Path, monkeypatch, tag, claimed_platform: str, container: str,
     ):
         """A claim naming one of the candidates is recorded, but the result
-        stays the tag's container_only (no era, tag-only confidence)."""
+        stays the tag's container_only (no platform, tag-only confidence)."""
         from formatscout.result import IssueCode, Method, Status
 
-        result = _detect(_claim_chd(tmp_path, monkeypatch, claimed_era, [tag()]))
+        result = _detect(_claim_chd(tmp_path, monkeypatch, claimed_platform, [tag()]))
 
-        assert result.era is None
+        assert result.platform is None
         assert (result.method, result.status, result.authoritative) == (
             Method.STRUCTURAL, Status.CONTAINER_ONLY, False,
         )
         assert result.container == container
-        assert claimed_era in [c.era for c in result.candidates]
+        assert claimed_platform in [c.platform for c in result.candidates]
         assert result.title is None
         assert "chd_rawsha1_index_match" in result.evidence
         assert IssueCode.CLAIM_UNVERIFIED in _codes(result)
         assert IssueCode.CONFLICTING_EVIDENCE not in _codes(result)
-        assert any(claimed_era in w for w in result.warnings)
+        assert any(claimed_platform in w for w in result.warnings)
 
     @pytest.mark.parametrize(
-        "claimed_era, extra_code",
+        "claimed_platform, extra_code",
         [("ps1", "CLAIM_UNVERIFIED"), ("dreamcast", "CONFLICTING_EVIDENCE")],
         ids=["claim-inside-candidates", "claim-against-tag"],
     )
-    def test_forged_claim_does_not_block_a_single_era_title_match(
-        self, tmp_path: Path, monkeypatch, claimed_era: str, extra_code: str,
+    def test_forged_claim_does_not_block_a_single_platform_title_match(
+        self, tmp_path: Path, monkeypatch, claimed_platform: str, extra_code: str,
     ):
         """Regression: a header claim in the index used to skip the
-        filename-title step. A forged claim (another candidate era, or an era
+        filename-title step. A forged claim (another candidate platform, or a platform
         the tag rules out) plus a filename that title-matches exactly one
-        candidate era resolves via TITLE_MATCH, not via the claim."""
+        candidate platform resolves via TITLE_MATCH, not via the claim."""
         from formatscout.constants import TITLE_MATCH_CONFIDENCE
         from formatscout.result import Method, Status
 
         path = _claim_chd(
-            tmp_path, monkeypatch, claimed_era, [_cd_tag()],
+            tmp_path, monkeypatch, claimed_platform, [_cd_tag()],
             name="Ico (USA).chd", titles=[("Ico (USA)", "ps2", "Sony - PlayStation 2")],
         )
 
         result = _detect(path)
 
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         assert (result.method, result.status, result.authoritative) == (Method.TITLE_MATCH, Status.GUESS, False)
         assert result.confidence == TITLE_MATCH_CONFIDENCE
         assert result.title == "Ico (USA)"
@@ -942,7 +879,7 @@ class TestChdHeaderClaim:
 
         result = _detect(_claim_chd(tmp_path, monkeypatch, "dreamcast", [tag()]))
 
-        assert result.era is None
+        assert result.platform is None
         assert (result.method, result.status) == (Method.STRUCTURAL, Status.CONTAINER_ONLY)
         assert result.container == container
         assert IssueCode.CONFLICTING_EVIDENCE in _codes(result)
@@ -952,7 +889,7 @@ class TestChdHeaderClaim:
 
         result = _detect(_claim_chd(tmp_path, monkeypatch, "dreamcast"))
 
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         assert (result.method, result.status, result.authoritative) == (
             Method.CHD_HEADER_CLAIM, Status.GUESS, False,
         )
@@ -977,7 +914,7 @@ class TestChdHeaderClaim:
 
         result = _detect(path)
 
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         assert result.method == Method.CHD_HEADER_CLAIM
         assert result.authoritative is False
         assert result.container is None
@@ -1004,7 +941,7 @@ class TestFailSoftContract:
 
         result = _detect(path)
 
-        assert result.era is None
+        assert result.platform is None
         assert result.confidence == 0.0
         assert result.reason == "unexpected detection error"
         assert result.warnings == ["delegate exploded"]
@@ -1029,120 +966,3 @@ class TestFailSoftContract:
 
         assert result.confidence == 0.0
         assert result.reason == "unexpected detection error"
-
-
-# ---------------------------------------------------------------------------
-# _compute_requires_install()
-# ---------------------------------------------------------------------------
-
-class TestComputeRequiresInstall:
-    @pytest.mark.parametrize("filename", ["game.iso", "game.cue"])
-    def test_dos_era_iso_and_cue_require_install(self, tmp_path: Path, monkeypatch, filename: str):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_iso", lambda path: _scan(era="dos", confidence=0.7))
-        monkeypatch.setattr(detector, "detect_cue", lambda path, dir_cache=None: _scan(era="dos", confidence=0.7))
-        path = tmp_path / filename
-        path.write_bytes(b"\x00" * 64)
-
-        assert _detect(path).requires_install is True
-
-    @pytest.mark.parametrize("era", ["ps1", "winxp", "xbox", None])
-    def test_non_dos_era_never_requires_install(self, tmp_path: Path, monkeypatch, era):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_iso", lambda path: _scan(era=era, confidence=0.7))
-        path = tmp_path / "game.iso"
-        path.write_bytes(b"\x00" * 64)
-
-        assert _detect(path).requires_install is False
-
-    def test_dos_era_file_of_an_unrelated_suffix_does_not_require_install(
-        self, tmp_path: Path, monkeypatch,
-    ):
-        """Only .iso/.cue/.img are install media. A dos-era .exe is the game."""
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_exe", lambda path: _scan(era="dos", confidence=0.65))
-        path = tmp_path / "game.exe"
-        path.write_bytes(b"MZ")
-
-        assert _detect(path).requires_install is False
-
-    def test_directory_of_only_blocklisted_executables_requires_install(
-        self, tmp_path: Path, monkeypatch,
-    ):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(era="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "INSTALL.EXE").write_bytes(b"MZ")
-        (target / "PKUNZIP.EXE").write_bytes(b"MZ")
-        (target / "README.TXT").write_text("not an executable, ignored")
-
-        assert _detect(target).requires_install is True
-
-    def test_directory_containing_a_real_game_executable_does_not(self, tmp_path: Path, monkeypatch):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(era="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "INSTALL.EXE").write_bytes(b"MZ")
-        (target / "DOOM.EXE").write_bytes(b"MZ")
-
-        assert _detect(target).requires_install is False
-
-    @pytest.mark.parametrize("game_exe", ["INSANITY.EXE", "SETTINGS.EXE", "INSTINCT.EXE"])
-    def test_short_prefix_blocklist_false_positives_no_longer_force_requires_install(
-        self, tmp_path: Path, monkeypatch, game_exe: str,
-    ):
-        """Regression tying utils.blocklist's tightened prefixes to their real
-        consumer. Under the old "ins"/"set" prefixes each of these names was
-        blocked, so a directory holding the installer plus the actual game
-        looked installer-only and was wrongly flagged.
-        """
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(era="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "INSTALL.EXE").write_bytes(b"MZ")
-        (target / game_exe).write_bytes(b"MZ")
-
-        assert _detect(target).requires_install is False
-
-    def test_directory_with_no_executables_at_all_does_not_require_install(
-        self, tmp_path: Path, monkeypatch,
-    ):
-        """The `if exes and ...` guard: an empty executable list must not
-        vacuously satisfy all().
-        """
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(era="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "GAME.DAT").write_bytes(b"\x00")
-
-        assert _detect(target).requires_install is False
-
-    def test_com_and_bat_count_as_executables_too(self, tmp_path: Path, monkeypatch):
-        from formatscout import detector
-
-        _no_index(monkeypatch, tmp_path)
-        monkeypatch.setattr(detector, "detect_directory", lambda path: _scan(era="dos", confidence=0.55))
-        target = tmp_path / "disc"
-        target.mkdir()
-        (target / "INSTALL.BAT").write_bytes(b"@echo off")
-        (target / "PKUNZIP.COM").write_bytes(b"\x00")
-
-        assert _detect(target).requires_install is True

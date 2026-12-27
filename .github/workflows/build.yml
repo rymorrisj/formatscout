@@ -1,0 +1,82 @@
+name: Test, build and check dists
+
+# Shared by ci.yml and release.yml, so both use one Python matrix.
+# Needs no secrets and no write access.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package
+        run: python -m pip install -e .[test]
+
+      # magic_signatures.toml is parsed at import, so a broken one fails here first.
+      - name: Import check
+        run: python -c "import formatscout"
+
+      - name: Run tests
+        run: python -m pytest formatscout/tests/
+
+  build:
+    name: Build dists
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install build tools
+        run: |
+          python -m pip install \
+            build==1.6.1 \
+            setuptools==84.2.1 \
+            packaging==26.4 \
+            pyproject_hooks==1.3.3
+
+      - name: Build the sdist and the wheel
+        run: python -m build --no-isolation
+
+      - name: Check dist contents
+        run: python .github/check_dists.py
+
+      - name: Install the wheel and import it outside the checkout
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --no-index dist/*.whl
+          cd "$RUNNER_TEMP"
+          venv/bin/python -I -c "import formatscout; print(formatscout.__version__, formatscout.__file__)"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dists
+          path: dist/
+          if-no-files-found: error

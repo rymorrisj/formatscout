@@ -23,6 +23,7 @@ from formatscout.result import (
     Candidate,
     ClassifyResult,
     Issue,
+    IssueCode,
     Method,
     ScanResult,
     Status,
@@ -55,8 +56,8 @@ def _write(path: Path, data: bytes) -> Path:
 # ---------------------------------------------------------------------------
 
 class TestScanResultDefaults:
-    def test_era_less_result_defaults_to_no_signal(self):
-        result = ScanResult(title=None, platform=None, era=None, confidence=0.0, reason="")
+    def test_platform_less_result_defaults_to_no_signal(self):
+        result = ScanResult(title=None, platform_name=None, platform=None, confidence=0.0, reason="")
         assert result.status == Status.NO_SIGNAL
         assert result.method == Method.NONE
         assert result.authoritative is False
@@ -66,13 +67,13 @@ class TestScanResultDefaults:
         assert result.issues == ()
         assert result.platform_hint is None
 
-    def test_era_result_defaults_to_guess(self):
-        result = ScanResult(title=None, platform=None, era="ps1", confidence=0.5, reason="")
+    def test_platform_result_defaults_to_guess(self):
+        result = ScanResult(title=None, platform_name=None, platform="ps1", confidence=0.5, reason="")
         assert result.status == Status.GUESS
         assert result.authoritative is False
 
-    def test_authoritative_era_result_derives_identified(self):
-        result = ScanResult(title=None, platform=None, era="ps1", confidence=1.0, reason="", authoritative=True)
+    def test_authoritative_platform_result_derives_identified(self):
+        result = ScanResult(title=None, platform_name=None, platform="ps1", confidence=1.0, reason="", authoritative=True)
         assert result.status == Status.IDENTIFIED
 
     def test_null_scan_result_is_no_signal(self):
@@ -80,25 +81,25 @@ class TestScanResultDefaults:
         assert (result.status, result.method, result.authoritative) == (Status.NO_SIGNAL, Method.NONE, False)
 
     def test_positional_construction_still_works(self):
-        result = ScanResult(None, "plat", "dos", 0.35, "why", True, True, ["w"])
-        assert (result.platform, result.era, result.requires_install, result.requires_extraction) == ("plat", "dos", True, True)
+        result = ScanResult(None, "plat", "dos", 0.35, "why", True, ["w"])
+        assert (result.platform_name, result.platform, result.requires_extraction) == ("plat", "dos", True)
         assert result.warnings == ["w"]
         assert result.status == Status.GUESS
 
     def test_new_fields_are_keyword_only(self):
         with pytest.raises(TypeError):
-            ScanResult(None, None, None, 0.0, "", False, False, [], Status.ERROR)  # type: ignore[misc]
+            ScanResult(None, None, None, 0.0, "", False, [], Status.ERROR)  # type: ignore[misc]
 
     def test_plain_strings_are_coerced_to_enums(self):
         result = ScanResult(
-            title=None, platform=None, era=None, confidence=0.0, reason="", status="error", method="magic",
+            title=None, platform_name=None, platform=None, confidence=0.0, reason="", status="error", method="magic",
         )
         assert result.status is Status.ERROR
         assert result.method is Method.MAGIC
 
     def test_plain_tuples_are_coerced_to_named_tuples(self):
         result = ScanResult(
-            title=None, platform=None, era=None, confidence=0.2, reason="", status="ambiguous",
+            title=None, platform_name=None, platform=None, confidence=0.2, reason="", status="ambiguous",
             candidates=[("ps1", "weak", ["x"])], issues=[("code", "message")], evidence=["e"],
         )
         assert result.candidates == (Candidate("ps1", Tier.WEAK, ("x",)),)
@@ -108,34 +109,34 @@ class TestScanResultDefaults:
 
     def test_unknown_status_or_method_is_rejected(self):
         with pytest.raises(ValueError):
-            ScanResult(title=None, platform=None, era=None, confidence=0.0, reason="", status="bogus")
+            ScanResult(title=None, platform_name=None, platform=None, confidence=0.0, reason="", status="bogus")
         with pytest.raises(ValueError):
-            ScanResult(title=None, platform=None, era=None, confidence=0.0, reason="", method="bogus")
+            ScanResult(title=None, platform_name=None, platform=None, confidence=0.0, reason="", method="bogus")
 
     @pytest.mark.parametrize(
-        "era, status, authoritative",
+        "platform, status, authoritative",
         [
-            (None, None, True),                  # authoritative needs an era
-            (None, Status.IDENTIFIED, False),    # identified needs an era
-            (None, Status.GUESS, False),         # guess needs an era
-            ("ps1", Status.AMBIGUOUS, False),    # an era result is identified or guess
+            (None, None, True),                  # authoritative needs a platform
+            (None, Status.IDENTIFIED, False),    # identified needs a platform
+            (None, Status.GUESS, False),         # guess needs a platform
+            ("ps1", Status.AMBIGUOUS, False),    # a platform result is identified or guess
             ("ps1", Status.NO_SIGNAL, False),
             ("ps1", Status.IDENTIFIED, False),   # identified needs authoritative
             ("ps1", Status.GUESS, True),         # guess cannot be authoritative
         ],
     )
-    def test_contradictory_combinations_are_rejected(self, era, status, authoritative):
+    def test_contradictory_combinations_are_rejected(self, platform, status, authoritative):
         kwargs = {"authoritative": authoritative}
         if status is not None:
             kwargs["status"] = status
         with pytest.raises(ValueError):
-            ScanResult(title=None, platform=None, era=era, confidence=0.5, reason="", **kwargs)
+            ScanResult(title=None, platform_name=None, platform=platform, confidence=0.5, reason="", **kwargs)
 
 
 class TestClassifyResultDefaults:
     def test_bare_construction_defaults(self):
         result = ClassifyResult(status="not_in_index", computed_sha1="ab", matched_title=None, similarity=None, reason="r")
-        assert result.matched_era is None
+        assert result.matched_platform is None
         assert result.hash_kind is None
         assert result.issues == ()
 
@@ -179,7 +180,7 @@ class TestVocabulary:
         assert f"{member}" == member.value
 
     def test_result_fields_compare_equal_to_plain_strings(self):
-        result = ScanResult(title=None, platform=None, era="ps1", confidence=0.9, reason="", method=Method.MAGIC)
+        result = ScanResult(title=None, platform_name=None, platform="ps1", confidence=0.9, reason="", method=Method.MAGIC)
         assert result.status == "guess"
         assert result.method == "magic"
         assert result.status in {"guess", "identified"}
@@ -228,8 +229,8 @@ class TestMagicTags:
         assert magic_detect.magic_tags(magic_detect._SYSTEM_CNF_PS1_REASON) == (Method.SYSTEM_CNF, False)
 
     def test_platform_signature_reason(self, tmp_path: Path):
-        era, reason = magic_detect.detect_from_magic(_write(tmp_path / "g.bin", fx.NES_HEADER_BLOB), "bin")
-        assert era == "nes"
+        platform, reason = magic_detect.detect_from_magic(_write(tmp_path / "g.bin", fx.NES_HEADER_BLOB), "bin")
+        assert platform == "nes"
         assert magic_detect.magic_tags(reason) == (Method.MAGIC, True)
 
 
@@ -268,35 +269,35 @@ class TestDetectorSites:
     )
     def test_extension_shortcuts_are_guesses(self, tmp_path: Path, name: str):
         result = detector.detect(_write(tmp_path / name, b"x"))
-        assert result.era is not None
+        assert result.platform is not None
         _tags(result, Method.EXTENSION, Status.GUESS, False)
 
     @pytest.mark.parametrize("suffix", [".gdi", ".cdi"])
     def test_gdi_cdi_magic_hit_is_identified(self, tmp_path: Path, suffix: str):
         result = detector.detect(_write(tmp_path / f"g{suffix}", fx.DREAMCAST_IP_BIN_BLOB))
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         _tags(result, Method.MAGIC, Status.IDENTIFIED, True)
 
     @pytest.mark.parametrize("suffix", [".gdi", ".cdi"])
     def test_gdi_cdi_extension_fallback_is_guess(self, tmp_path: Path, suffix: str):
         result = detector.detect(_write(tmp_path / f"g{suffix}", b"not a gd-rom"))
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         _tags(result, Method.EXTENSION, Status.GUESS, False)
 
     def test_bin_platform_magic_is_identified(self, tmp_path: Path):
         result = detector.detect(_write(tmp_path / "g.bin", fx.NES_HEADER_BLOB))
-        assert result.era == "nes"
+        assert result.platform == "nes"
         _tags(result, Method.MAGIC, Status.IDENTIFIED, True)
 
     def test_bin_system_cnf_magic_is_guess(self, tmp_path: Path):
         raw = build_iso({}, system_cnf=PS2_BOOT_LINE, system_id="PLAYSTATION", framing="mode2_form1")
         result = detector.detect(_write(tmp_path / "g.bin", raw))
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         _tags(result, Method.SYSTEM_CNF, Status.GUESS, False)
 
     def test_small_img_is_size_guess(self, tmp_path: Path):
         result = detector.detect(_write(tmp_path / "floppy.img", b"\x00" * 512))
-        assert result.era == "dos"
+        assert result.platform == "dos"
         _tags(result, Method.SIZE_HEURISTIC, Status.GUESS, False)
 
     def test_large_img_is_no_signal(self, tmp_path: Path):
@@ -336,25 +337,25 @@ class TestHashLookupSites:
     )
     def test_file_hash_tiers(self, tmp_path: Path, content, method, status, authoritative):
         result = hash_lookup.lookup(_write(tmp_path / "g.bin", content), fx.write_synthetic_index(tmp_path))
-        assert result is not None and result.era == "ps1"
+        assert result is not None and result.platform == "ps1"
         _tags(result, method, status, authoritative)
 
     def test_chd_embedded_rawsha1_is_header_claim(self, tmp_path: Path):
         chd = _write(tmp_path / "g.chd", fx.build_synthetic_chd(fx.CHD_EMBEDDED_SHA1))
         result = hash_lookup.lookup(chd, fx.write_synthetic_index(tmp_path))
-        assert result is not None and result.era == "dreamcast"
+        assert result is not None and result.platform == "dreamcast"
         # A header hash is a forgeable claim, never proof: guess, not authoritative.
         _tags(result, Method.CHD_HEADER_CLAIM, Status.GUESS, False)
         assert result.container == "chd"
         assert result.confidence == 1.0
 
-    def test_entry_without_era_is_unsupported(self, tmp_path: Path):
+    def test_entry_without_platform_is_unsupported(self, tmp_path: Path):
         content = b"eraless synthetic content"
         index_path = index_builder.write_index_v1(
-            tmp_path / "index.json", [index_builder.entry_for(content, title="PC Thing", era=None)],
+            tmp_path / "index.json", [index_builder.entry_for(content, title="PC Thing", platform=None)],
         )
         result = hash_lookup.lookup(_write(tmp_path / "g.bin", content), index_path)
-        assert result is not None and result.era is None
+        assert result is not None and result.platform is None
         _tags(result, Method.HASH_SHA1, Status.UNSUPPORTED, False)
 
 
@@ -375,10 +376,10 @@ class TestIsoSites:
         result = iso_detect.detect_iso(_write(tmp_path / "g.iso", b"\x00" * 100))
         _tags(result, Method.SYSTEM_CNF, Status.GUESS, False)
 
-    @pytest.mark.parametrize("executable, era", [("DEFAULT.XBE", "xbox"), ("DEFAULT.XEX", "xbox360")])
-    def test_xdvdfs_is_magic_guess(self, tmp_path: Path, executable: str, era: str):
+    @pytest.mark.parametrize("executable, platform", [("DEFAULT.XBE", "xbox"), ("DEFAULT.XEX", "xbox360")])
+    def test_xdvdfs_is_magic_guess(self, tmp_path: Path, executable: str, platform: str):
         result = iso_detect.detect_iso(_write(tmp_path / "g.iso", xdvdfs.build_xdvdfs(executable).data))
-        assert result.era == era
+        assert result.platform == platform
         _tags(result, Method.MAGIC, Status.GUESS, False)
         assert result.container == "xdvdfs"
         assert not result.requires_extraction
@@ -387,12 +388,12 @@ class TestIsoSites:
         result = iso_detect.detect_iso(_write(tmp_path / "g.iso", xdvdfs.build_xdvdfs("GAME.XBE").data))
         _tags(result, Method.MAGIC, Status.CONTAINER_ONLY, False)
         assert result.container == "xdvdfs"
-        assert [c.era for c in result.candidates] == ["xbox", "xbox360"]
+        assert [c.platform for c in result.candidates] == ["xbox", "xbox360"]
 
     def test_iso9660_over_4gib_is_not_an_xbox_rip(self, tmp_path: Path):
         path = write_sparse(tmp_path / "g.iso", build_iso({"README.TXT": b"x"}, volume_id="FSDVD"), 4_400_000_000)
         result = iso_detect.detect_iso(path)
-        assert result.era is None and not result.requires_extraction
+        assert result.platform is None and not result.requires_extraction
         _tags(result, Method.SIZE_HEURISTIC, Status.AMBIGUOUS, False)
         assert result.container == "iso9660"
 
@@ -415,7 +416,7 @@ class TestIsoSites:
         assert result.issues[0].message in result.warnings
 
     @pytest.mark.parametrize(
-        "kwargs, era, evidence",
+        "kwargs, platform, evidence",
         [
             ({"root_entries": ["PS3_DISC.SFB"]}, "ps3", "pvd_root_ps3_disc_sfb"),
             ({"root_entries": ["DEFAULT.XBE"]}, "xbox", "pvd_root_xbe"),
@@ -424,17 +425,17 @@ class TestIsoSites:
             ({"preparer": "APOGEE"}, "dos", "pvd_preparer_dos_publisher"),
         ],
     )
-    def test_pvd_structural_sites(self, tmp_path: Path, kwargs, era, evidence):
+    def test_pvd_structural_sites(self, tmp_path: Path, kwargs, platform, evidence):
         result = iso_detect.detect_from_pvd(fx.write_pvd_iso(tmp_path / "g.iso", **kwargs))
-        assert result.era == era
+        assert result.platform == platform
         _tags(result, Method.STRUCTURAL, Status.GUESS, False)
         assert evidence in result.evidence
 
-    @pytest.mark.parametrize("cnf, era", [("BOOT = cdrom:\\SLUS_000.01;1", "ps1"), (PS2_BOOT_LINE, "ps2")])
-    def test_pvd_system_cnf_is_identified(self, tmp_path: Path, cnf: str, era: str):
+    @pytest.mark.parametrize("cnf, platform", [("BOOT = cdrom:\\SLUS_000.01;1", "ps1"), (PS2_BOOT_LINE, "ps2")])
+    def test_pvd_system_cnf_is_identified(self, tmp_path: Path, cnf: str, platform: str):
         path = _write(tmp_path / "g.iso", build_iso({}, system_cnf=cnf, volume_id="FSTITLE"))
         result = iso_detect.detect_from_pvd(path)
-        assert result.era == era
+        assert result.platform == platform
         _tags(result, Method.SYSTEM_CNF, Status.IDENTIFIED, True)
         assert result.container == "iso9660"
 
@@ -447,18 +448,18 @@ class TestIsoSites:
     )
     def test_pvd_playstation_hint_without_system_cnf_is_ambiguous(self, tmp_path: Path, kwargs, evidence):
         result = iso_detect.detect_from_pvd(fx.write_pvd_iso(tmp_path / "g.iso", **kwargs))
-        assert result.era is None
+        assert result.platform is None
         _tags(result, Method.STRUCTURAL, Status.AMBIGUOUS, False)
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
         assert evidence in result.evidence
 
     def test_pvd_ps_label_dvd_size_only_orders_candidates(self, tmp_path: Path):
         path = write_sparse(tmp_path / "g.iso", fx.build_pvd_iso(volume_id="SLUS_200.62"), 4_800_000_000)
         result = iso_detect.detect_from_pvd(path)
-        assert result.era is None
+        assert result.platform is None
         # Size only orders the candidates; the method is structural at every size.
         _tags(result, Method.STRUCTURAL, Status.AMBIGUOUS, False)
-        assert [c.era for c in result.candidates] == ["ps2", "ps1"]
+        assert [c.platform for c in result.candidates] == ["ps2", "ps1"]
 
     def test_pvd_no_signal(self, tmp_path: Path):
         result = iso_detect.detect_from_pvd(fx.write_pvd_iso(tmp_path / "g.iso", volume_id="FSDATA"))
@@ -473,7 +474,7 @@ class TestIsoSites:
     def test_size_fallback_over_4gib_is_ambiguous(self, tmp_path: Path):
         result = iso_detect._iso_size_fallback(write_sparse(tmp_path / "g.iso", b"\x00", 4_400_000_000))
         _tags(result, Method.SIZE_HEURISTIC, Status.AMBIGUOUS, False)
-        assert [c.era for c in result.candidates] == ["ps2", "xbox"]
+        assert [c.platform for c in result.candidates] == ["ps2", "xbox"]
         assert all(c.tier is Tier.WEAK for c in result.candidates)
 
     @pytest.mark.parametrize("size", [2048, 1_000_000_000])
@@ -503,10 +504,10 @@ PE_CASES = [
 
 
 class TestExeSites:
-    @pytest.mark.parametrize("data, era", PE_CASES)
-    def test_pe_branches_are_guesses(self, tmp_path: Path, data: bytes, era: str):
+    @pytest.mark.parametrize("data, platform", PE_CASES)
+    def test_pe_branches_are_guesses(self, tmp_path: Path, data: bytes, platform: str):
         result = exe_detect.detect_exe(_write(tmp_path / "g.exe", data))
-        assert result.era == era
+        assert result.platform == platform
         _tags(result, Method.PE_HEADER, Status.GUESS, False)
 
     def test_unclassified_pe_is_no_signal(self, tmp_path: Path):
@@ -527,11 +528,11 @@ def _dir(root: Path, files: dict[str, bytes], dirs: tuple[str, ...] = ()) -> Pat
 
 
 class TestDirectorySites:
-    @pytest.mark.parametrize("data, era", PE_CASES)
-    def test_autorun_pe_branches_are_guesses(self, tmp_path: Path, data: bytes, era: str):
+    @pytest.mark.parametrize("data, platform", PE_CASES)
+    def test_autorun_pe_branches_are_guesses(self, tmp_path: Path, data: bytes, platform: str):
         root = _dir(tmp_path / "disc", {"AUTORUN.INF": b"[autorun]\r\nOPEN=SETUP.EXE\r\n", "SETUP.EXE": data})
         result = directory_detect.detect_directory(root)
-        assert result.era == era
+        assert result.platform == platform
         _tags(result, Method.PE_HEADER, Status.GUESS, False)
         assert "autorun_exe" in result.evidence
 
@@ -560,7 +561,7 @@ class TestDirectorySites:
         _tags(directory_detect._detect_from_directory(tmp_path / "missing"), Method.NONE, Status.ERROR, False)
 
     @pytest.mark.parametrize(
-        "files, dirs, era, evidence",
+        "files, dirs, platform, evidence",
         [
             ({"PS3_DISC.SFB": b".SFB"}, (), "ps3", "dir_ps3_disc_sfb"),
             ({}, ("I386",), "winxp", "dir_winxp_installer"),
@@ -573,9 +574,9 @@ class TestDirectorySites:
             ({"GAME.EXE": b"MZ", "README.TXT": b""}, (), "dos", "dir_dos_only_extensions"),
         ],
     )
-    def test_marker_sites_are_guesses(self, tmp_path: Path, files, dirs, era, evidence):
+    def test_marker_sites_are_guesses(self, tmp_path: Path, files, dirs, platform, evidence):
         result = directory_detect.detect_directory(_dir(tmp_path / "d", files, dirs))
-        assert result.era == era
+        assert result.platform == platform
         _tags(result, Method.DIRECTORY_MARKER, Status.GUESS, False)
         assert evidence in result.evidence
 
@@ -583,32 +584,32 @@ class TestDirectorySites:
         root = _dir(tmp_path / "d", {}, ("TOOLS",))
         (root / "TOOLS" / "PKUNZIP.EXE").write_bytes(b"MZ")
         result = directory_detect.detect_directory(root)
-        assert result.era == "dos"
+        assert result.platform == "dos"
         _tags(result, Method.DIRECTORY_MARKER, Status.GUESS, False)
         assert "dir_dos_tool" in result.evidence
 
     def test_system_cnf_is_guess(self, tmp_path: Path):
         root = _dir(tmp_path / "d", {"SYSTEM.CNF": PS2_BOOT_LINE.encode("ascii")})
         result = directory_detect.detect_directory(root)
-        assert result.era == "ps2"
+        assert result.platform == "ps2"
         _tags(result, Method.SYSTEM_CNF, Status.GUESS, False)
 
     def test_system_cnf_unreadable_is_ambiguous(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(magic_detect, "resolve_ps_generation_from_file", lambda path: "unknown")
         result = directory_detect.detect_directory(_dir(tmp_path / "d", {"SYSTEM.CNF": b"x"}))
         _tags(result, Method.SYSTEM_CNF, Status.AMBIGUOUS, False)
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
 
     def test_system_cnf_without_boot_key_is_ambiguous(self, tmp_path: Path):
         result = directory_detect.detect_directory(_dir(tmp_path / "d", {"SYSTEM.CNF": b"garbage, no key"}))
-        assert result.era is None
+        assert result.platform is None
         _tags(result, Method.SYSTEM_CNF, Status.AMBIGUOUS, False)
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
 
     def test_system_cnf_not_a_file_is_ambiguous(self, tmp_path: Path):
         result = directory_detect.detect_directory(_dir(tmp_path / "d", {}, ("SYSTEM.CNF",)))
         _tags(result, Method.SYSTEM_CNF, Status.AMBIGUOUS, False)
-        assert [c.era for c in result.candidates] == ["ps1", "ps2"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2"]
 
     def test_empty_directory_is_no_signal(self, tmp_path: Path):
         _tags(directory_detect.detect_directory(_dir(tmp_path / "d", {})), Method.NONE, Status.NO_SIGNAL, False)
@@ -646,17 +647,17 @@ class TestChdSites:
 
     def test_chgd_is_structural_guess(self, tmp_path: Path):
         result = chd_validator.detect_chd_platform(_write(tmp_path / "g.chd", _chd_with_tag(b"CHGD")))
-        assert result.era == "dreamcast"
+        assert result.platform == "dreamcast"
         _tags(result, Method.STRUCTURAL, Status.GUESS, False)
         assert result.container == "chd_gd"
 
     @pytest.mark.parametrize("tag", [b"CHTR", b"CHT2"])
     def test_chtr_cht2_is_container_only_with_candidates(self, tmp_path: Path, tag: bytes):
         result = chd_validator.detect_chd_platform(_write(tmp_path / "g.chd", _chd_with_tag(tag, logical_bytes=1000)))
-        assert result.era is None
+        assert result.platform is None
         _tags(result, Method.STRUCTURAL, Status.CONTAINER_ONLY, False)
         assert result.container == "chd_cd"
-        assert [candidate.era for candidate in result.candidates] == ["ps1", "ps2"]
+        assert [candidate.platform for candidate in result.candidates] == ["ps1", "ps2"]
 
     def test_no_platform_tag_is_container_only(self, tmp_path: Path):
         result = chd_validator.detect_chd_platform(_write(tmp_path / "g.chd", _chd_with_tag(b"ABCD")))
@@ -688,7 +689,7 @@ class TestBinCueSites:
         cue = build_cue([("g.bin", [(1, "MODE2/2352")])])
         result = bin_validator.resolve_bin_cue(self._pair(tmp_path, b"\x00" * 64, cue))
         _tags(result, Method.STRUCTURAL, Status.AMBIGUOUS, False)
-        assert [c.era for c in result.candidates] == ["ps1", "ps2", "dreamcast"]
+        assert [c.platform for c in result.candidates] == ["ps1", "ps2", "dreamcast"]
 
     @pytest.mark.parametrize("mode", ["MODE1/2352", "AUDIO", "MODE1/2048"])
     def test_other_track_types_are_container_only(self, tmp_path: Path, mode: str):
@@ -706,8 +707,8 @@ class TestBinCueSites:
 # classify(): new ClassifyResult fields (statuses unchanged)
 # ---------------------------------------------------------------------------
 
-def _classify(path: Path, title: str, era: str | None):
-    return formatscout.classify(path, title, era)
+def _classify(path: Path, title: str, platform: str | None):
+    return formatscout.classify(path, title, platform)
 
 
 class TestClassifyFields:
@@ -722,7 +723,7 @@ class TestClassifyFields:
     def test_hash_hits(self, tmp_path: Path, monkeypatch, content, status, hash_kind):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
         result = _classify(_write(tmp_path / "g.bin", content), "no title match", "ps1")
-        assert (result.status, result.hash_kind, result.matched_era) == (status, hash_kind, "ps1")
+        assert (result.status, result.hash_kind, result.matched_platform) == (status, hash_kind, "ps1")
         assert result.matched_title is None
         assert result.issues == ()
 
@@ -730,29 +731,29 @@ class TestClassifyFields:
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
         chd = _write(tmp_path / "g.chd", fx.build_synthetic_chd(fx.CHD_EMBEDDED_SHA1))
         result = _classify(chd, "x", "dreamcast")
-        assert (result.status, result.hash_kind, result.matched_era) == ("caution", "chd_rawsha1", "dreamcast")
+        assert (result.status, result.hash_kind, result.matched_platform) == ("caution", "chd_rawsha1", "dreamcast")
         assert [issue.code for issue in result.issues] == ["CLAIM_UNVERIFIED"]
 
     def test_chd_without_rawsha1_records_issue(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
         result = _classify(_write(tmp_path / "g.chd", bytes(fx.build_chd_header())), "x", "ps1")
-        assert result.status == "not_in_index"
+        assert result.status == "unchecked"
         assert [issue.code for issue in result.issues] == ["CHD_RAWSHA1_MISSING"]
 
-    def test_mismatch_carries_searched_era(self, tmp_path: Path, monkeypatch):
+    def test_mismatch_carries_searched_platform(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
         result = _classify(_write(tmp_path / "g.bin", fx.UNINDEXED_CONTENT), fx.TITLE_QUERY_ABOVE_THRESHOLD, "ps1")
-        assert (result.status, result.matched_era, result.hash_kind) == ("mismatch", "ps1", None)
+        assert (result.status, result.matched_platform, result.hash_kind) == ("mismatch", "ps1", None)
 
     def test_not_in_index(self, tmp_path: Path, monkeypatch):
         fx.patch_classify_index(monkeypatch, fx.write_synthetic_index(tmp_path))
         result = _classify(_write(tmp_path / "g.bin", fx.UNINDEXED_CONTENT), "nothing like it", "ps1")
-        assert (result.status, result.matched_era, result.hash_kind, result.issues) == ("not_in_index", None, None, ())
+        assert (result.status, result.matched_platform, result.hash_kind, result.issues) == ("not_in_index", None, None, ())
 
     def test_missing_custom_index_records_issue(self, tmp_path: Path):
         # conftest points classify at a nonexistent custom index path.
         result = _classify(_write(tmp_path / "g.bin", fx.UNINDEXED_CONTENT), "x", "ps1")
-        assert result.status == "not_in_index"
+        assert result.status == "unchecked"
         assert [issue.code for issue in result.issues] == ["INDEX_MISSING"]
 
     def test_unchecked_records_issue(self, tmp_path: Path):
@@ -765,3 +766,39 @@ class TestClassifyFields:
         index_path = fx.write_synthetic_index(tmp_path)
         fx.patch_classify_index(monkeypatch, index_path)
         assert classify_module._INDEX_PATH == index_path
+
+
+class TestPublicSurface:
+    """The names and strings the stability policy covers."""
+
+    def test_issue_code_values(self):
+        assert {code.name for code in IssueCode} == {code.value for code in IssueCode} == {
+            "CLAIM_UNVERIFIED", "HASH_WEAK", "CONFLICTING_EVIDENCE", "WRONG_PLATFORM", "AMBIGUOUS_CONTAINER",
+            "UNSUPPORTED_LAYOUT", "SIZE_MISMATCH", "CHD_VERSION_UNSUPPORTED", "CHD_NOT_COMPARABLE", "CHD_RAWSHA1_MISSING",
+            "CHD_HEADER_TRUNCATED", "CHD_HEADER_INVALID", "INDEX_UNAVAILABLE", "INDEX_MISSING", "HASH_FAILED",
+            "POINTER_REJECTED", "UNEXPECTED_ERROR",
+        }
+
+    def test_platform_values(self):
+        assert set(formatscout.Platform.__args__) == {
+            "ps1", "ps2", "ps3", "xbox", "xbox360", "dreamcast", "n64", "nes", "snes", "dos", "win95", "win98", "winxp",
+        }
+
+    @pytest.mark.parametrize("module, names", [
+        ("result", {
+            "Candidate", "ClassifyResult", "HashFileResult", "HashKind", "Issue", "IssueCode", "Method", "Platform",
+            "ScanResult", "Status", "Tier", "VerifyResult", "tier_for_confidence",
+        }),
+        ("detector", {"detect"}),
+        ("index", {"ensure_index", "IndexUnavailable", "IndexIntegrityError"}),
+        ("index_errors", {"IndexUnavailable", "IndexIntegrityError"}),
+        ("hashing.hash_lookup", {"hash_file"}),
+        ("validators.chd_validator", {"extract_embedded_sha1"}),
+    ])
+    def test_module_exports(self, module: str, names: set[str]):
+        exported = importlib.import_module(f"formatscout.{module}")
+        assert set(exported.__all__) == names
+        assert all(getattr(exported, name) is getattr(formatscout, name) for name in names)
+
+    def test_scan_result_has_no_requires_install(self):
+        assert not hasattr(null_scan_result(), "requires_install")

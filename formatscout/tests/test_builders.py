@@ -1,7 +1,7 @@
 """Structure and round-trip checks for formatscout/tests/builders/.
 
 These verify the builders themselves (and that the existing parsers can read
-what they produce), not detection/era behavior. Hostile cue strings are only
+what they produce), not detection/platform behavior. Hostile cue strings are only
 inspected with plain string operations, never handed to library code.
 """
 

@@ -1,5 +1,5 @@
-"""Tests for formatscout.hashing.title_match: cross-era fuzzy matching, the
-numeric-token rule, the query cap, exact matching, the single-index per-era
+"""Tests for formatscout.hashing.title_match: cross-platform fuzzy matching, the
+numeric-token rule, the query cap, exact matching, the single-index per-platform
 cache and its invalidation."""
 
 import os
@@ -14,29 +14,29 @@ from formatscout.tests.builders import index as index_builder
 
 
 def _index(tmp_path: Path, entries: list[tuple[str, str | None, str | None]], name: str = "index.json") -> Path:
-    """Index of (title, era, platform) entries keyed by unrelated sha1s."""
+    """Index of (title, platform, platform) entries keyed by unrelated sha1s."""
     records = [
-        index_builder.IndexEntry(f"{n:040x}", title, era, platform)
-        for n, (title, era, platform) in enumerate(entries, start=1)
+        index_builder.IndexEntry(f"{n:040x}", title, platform, platform_name)
+        for n, (title, platform, platform_name) in enumerate(entries, start=1)
     ]
     return index_builder.write_index_v1(tmp_path / name, records)
 
 
 class TestFuzzyTitleMatch:
-    def test_searches_every_era_and_returns_title_matches(self, tmp_path: Path):
+    def test_searches_every_platform_and_returns_title_matches(self, tmp_path: Path):
         path = _index(tmp_path, [("Ridge Racer (USA)", "ps1", None), ("Ridge Racer (Japan)", "ps2", None)])
 
         matches = fuzzy_title_match("Ridge Racer", index_path=path)
 
-        assert [(m.era, m.title, m.score) for m in matches] == [
+        assert [(m.platform, m.title, m.score) for m in matches] == [
             ("ps1", "Ridge Racer (USA)", 1.0), ("ps2", "Ridge Racer (Japan)", 1.0),
         ]
         assert all(isinstance(m, TitleMatch) for m in matches)
 
-    def test_eras_restricts_the_search(self, tmp_path: Path):
+    def test_platforms_restricts_the_search(self, tmp_path: Path):
         path = _index(tmp_path, [("Ridge Racer (USA)", "ps1", None), ("Ridge Racer (Japan)", "ps2", None)])
 
-        assert [m.era for m in fuzzy_title_match("Ridge Racer", index_path=path, eras=["ps2"])] == ["ps2"]
+        assert [m.platform for m in fuzzy_title_match("Ridge Racer", index_path=path, platforms=["ps2"])] == ["ps2"]
 
     def test_results_are_best_first_and_limited(self, tmp_path: Path):
         path = _index(tmp_path, [
@@ -62,10 +62,10 @@ class TestFuzzyTitleMatch:
 
         assert fuzzy_title_match("Wipeout", index_path=path, threshold=0.5) == []
 
-    def test_era_less_entries_are_never_candidates(self, tmp_path: Path):
-        path = _index(tmp_path, [(fx.ERA_NONE_TRAP_TITLE, None, None)])
+    def test_platform_less_entries_are_never_candidates(self, tmp_path: Path):
+        path = _index(tmp_path, [(fx.PLATFORM_NONE_TRAP_TITLE, None, None)])
 
-        assert fuzzy_title_match(fx.ERA_NONE_TRAP_TITLE, index_path=path) == []
+        assert fuzzy_title_match(fx.PLATFORM_NONE_TRAP_TITLE, index_path=path) == []
 
     def test_overlong_query_is_capped_not_scanned_in_full(self, tmp_path: Path):
         path = _index(tmp_path, [("A" * 10 + " (USA)", "ps1", None)])
@@ -81,13 +81,13 @@ class TestFuzzyTitleMatch:
     def test_missing_custom_index_is_empty(self, tmp_path: Path):
         assert fuzzy_title_match("Anything", index_path=tmp_path / "absent.json") == []
 
-    def test_old_positional_era_signature_is_rejected(self, tmp_path: Path):
+    def test_old_positional_platform_signature_is_rejected(self, tmp_path: Path):
         with pytest.raises(TypeError):
             fuzzy_title_match("Final Fantasy 7", "ps1")  # type: ignore[misc]
 
 
 class TestExactTitleMatches:
-    def test_one_match_per_requested_era_in_request_order(self, tmp_path: Path):
+    def test_one_match_per_requested_platform_in_request_order(self, tmp_path: Path):
         path = _index(tmp_path, [
             ("Ico (USA)", "ps2", "Sony - PlayStation 2"),
             ("Ico (Europe)", "ps2", "Sony - PlayStation 2"),
@@ -96,11 +96,11 @@ class TestExactTitleMatches:
 
         matches = exact_title_matches("Ico (USA)", ["ps2", "ps1"], index_path=path)
 
-        assert [(m.era, m.title, m.platform) for m in matches] == [
+        assert [(m.platform, m.title, m.platform_name) for m in matches] == [
             ("ps2", "Ico (USA)", "Sony - PlayStation 2"), ("ps1", "Ico (Japan)", "Sony - PlayStation"),
         ]
 
-    def test_other_eras_are_ignored(self, tmp_path: Path):
+    def test_other_platforms_are_ignored(self, tmp_path: Path):
         path = _index(tmp_path, [("Ico (USA)", "dreamcast", None)])
 
         assert exact_title_matches("Ico", ["ps1", "ps2"], index_path=path) == []
@@ -109,7 +109,7 @@ class TestExactTitleMatches:
     def test_disc_suffixes_are_stripped(self, tmp_path: Path, stem: str):
         path = _index(tmp_path, [("Ico (USA)", "ps2", None)])
 
-        assert [m.era for m in exact_title_matches(stem, ["ps2"], index_path=path)] == ["ps2"]
+        assert [m.platform for m in exact_title_matches(stem, ["ps2"], index_path=path)] == ["ps2"]
 
     def test_near_miss_is_not_exact(self, tmp_path: Path):
         path = _index(tmp_path, [("Ico (USA)", "ps2", None)])
@@ -187,7 +187,7 @@ class TestTitleCache:
 
 
 class TestPerEraTables:
-    def test_only_the_requested_eras_are_built(self, tmp_path: Path, monkeypatch):
+    def test_only_the_requested_platforms_are_built(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(title_match, "_title_cache", None)
         path = _index(tmp_path, [("Ico (USA)", "ps2", None), ("Ico (Japan)", "ps1", None), ("Ico", "xbox", None)])
 
@@ -195,27 +195,27 @@ class TestPerEraTables:
 
         cache = title_match._title_cache
         assert set(cache.tables) == {"ps1"}
-        assert cache.eras == ("ps2", "ps1", "xbox")
+        assert cache.platforms == ("ps2", "ps1", "xbox")
 
-    def test_one_entry_per_era_added_without_rebuilding_the_others(self, tmp_path: Path, monkeypatch):
+    def test_one_entry_per_platform_added_without_rebuilding_the_others(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(title_match, "_title_cache", None)
         path = _index(tmp_path, [("Ico (USA)", "ps2", None), ("Ico (Japan)", "ps1", None), ("Ico", "xbox", None)])
 
-        fuzzy_title_match("Ico", index_path=path, eras=["ps1"])
+        fuzzy_title_match("Ico", index_path=path, platforms=["ps1"])
         ps1_table = title_match._title_cache.tables["ps1"]
-        fuzzy_title_match("Ico", index_path=path, eras=["ps2"])
+        fuzzy_title_match("Ico", index_path=path, platforms=["ps2"])
 
         assert set(title_match._title_cache.tables) == {"ps1", "ps2"}
         assert title_match._title_cache.tables["ps1"] is ps1_table
 
-    def test_eras_absent_from_the_index_add_no_entry(self, tmp_path: Path, monkeypatch):
+    def test_platforms_absent_from_the_index_add_no_entry(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(title_match, "_title_cache", None)
         path = _index(tmp_path, [("Ico (USA)", "ps2", None)])
 
         assert exact_title_matches("Ico", ["nes", "snes"], index_path=path) == []
         assert set(title_match._title_cache.tables) == set()
 
-    def test_no_eras_restriction_builds_every_era(self, tmp_path: Path, monkeypatch):
+    def test_no_platforms_restriction_builds_every_platform(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(title_match, "_title_cache", None)
         path = _index(tmp_path, [("Ico (USA)", "ps2", None), ("Ico (Japan)", "ps1", None)])
 

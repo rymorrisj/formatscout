@@ -37,7 +37,7 @@ def _parse_magic(hex_str: str) -> bytes:
 
 _SIGNATURES: list[dict] = [
     {
-        "era": s["era"],
+        "platform": s["platform"],
         "offset": s["offset"],
         "magic_bytes": _parse_magic(s["magic"]),
         "reason": s["reason"],
@@ -199,7 +199,7 @@ def detect_from_magic(path: Path, extension: str) -> tuple[str | None, str]:
                 fh.seek(sig["offset"])
                 data = fh.read(len(sig["magic_bytes"]))
                 if data == sig["magic_bytes"]:
-                    if sig["era"] == "cdrom_sync_ambiguous":
+                    if sig["platform"] == "cdrom_sync_ambiguous":
                         resolved = _resolve_ps_generation(path)
                         if resolved == "ps2":
                             return "ps2", _SYSTEM_CNF_PS2_REASON
@@ -210,7 +210,7 @@ def detect_from_magic(path: Path, extension: str) -> tuple[str | None, str]:
                         # signature (Dreamcast, N64, NES) still needs a chance
                         # to match.
                         continue
-                    return sig["era"], sig["reason"]
+                    return sig["platform"], sig["reason"]
 
         return None, ""
     except (OSError, struct.error, UnicodeDecodeError) as exc:

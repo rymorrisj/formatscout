@@ -1,1 +1,1 @@
-"""Detection corpus: synthetic samples with the era a correct detector returns."""
+"""Detection corpus: synthetic samples with the platform a correct detector returns."""

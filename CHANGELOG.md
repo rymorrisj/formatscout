@@ -5,6 +5,68 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-26
+
+First stable release. The README's Stability section says what counts as breaking.
+
+### Changed
+- **Breaking:** `era` is now `platform` everywhere: `ScanResult.platform`,
+  `Candidate.platform`, `classify(platform=)`, `ClassifyResult.matched_platform`
+  and the `Platform` type. The issue code `WRONG_ERA` is now `WRONG_PLATFORM`,
+  name and string. There are no aliases. Platform values (`ps1`, `win98`, ...)
+  are the same.
+- **Breaking:** the old `ScanResult.platform`, the DAT system name of an index
+  match such as `Sega - Dreamcast`, is now `ScanResult.platform_name`.
+- **Breaking:** the index file format uses the same names. The key `era` is now
+  `platform`, and the old `platform` key is now `platform_name`. An index in the
+  old format is refused with `IndexIntegrityError`: rebuild it with
+  `build_index --rebuild`.
+- **Breaking:** the default cache, `~/.formatscout/hash_index.json`, accepts only
+  the pinned index. Any other file there is left in place and raises
+  `IndexIntegrityError`, and `build_index` refuses to write there. This is
+  intended. To use your own index, pass `index_path=` or set
+  `FORMATSCOUT_INDEX_PATH`. This supersedes the 0.1.4 behavior.
+- The published index is now `full_hash_v0.2.0`, built from the same DATs as
+  before with file sizes and the new keys. An index downloaded by an earlier
+  version is replaced on first use, a download of about 94 MB.
+- An md5 or crc32 match counts only when the index entry records a size equal to
+  the file's and, in `classify()`, belongs to the supplied platform.
+- `IssueCode` now has every issue code. The strings are unchanged.
+- The status `guess` is permanent. It was documented as transitional.
+- **Breaking:** when a custom index file does not exist, `classify()` and
+  `verify()` return `unchecked` with an `INDEX_MISSING` issue, and `strict=True`
+  raises `IndexUnavailable`. Before, a wrong path read as an empty index, so every
+  file was `not_in_index`. `detect()` adds the same issue.
+- The README has an Offline use section.
+- Public modules define `__all__`.
+- A parsed index takes about a quarter less memory, because repeated strings are
+  stored once.
+- Releases are built, attested and published by GitHub Actions. Python 3.14 is
+  tested.
+
+### Removed
+- **Breaking:** `ScanResult.requires_install` and the installer blocklist behind
+  it. Whether something needs installing is for the caller to decide.
+  `requires_extraction` stays, and is now the sixth positional field.
+
+### Fixed
+- `classify()` returns `unchecked` instead of a possible `mismatch` from the title
+  for a CHD whose header hash cannot be compared with the index: any CD or
+  GD-ROM CHD and one with no recognised media tag (`CHD_NOT_COMPARABLE`), a
+  header version other than 5 (`CHD_VERSION_UNSUPPORTED`), or no embedded hash
+  (`CHD_RAWSHA1_MISSING`).
+
+### Security
+- The default cached index is checked against the pinned sha256 on every read,
+  using the same bytes that are parsed. Before, a file that kept its size and
+  mtime was trusted, and one without a download record was never checked.
+- A sha1 match is rejected when the index entry records another file size.
+  `classify()` returns `mismatch`, `verify()` returns `mismatched` and `detect()`
+  ignores the match, each with the new `SIZE_MISMATCH` issue. Before, it was
+  `verified`. An md5 or crc32 match is never `verified`, as before.
+- A DAT whose DOCTYPE has an internal subset is refused by expat before parsing.
+  The earlier text scan missed UTF-16 files and a `]` inside a quoted identifier.
+
 ## [0.2.0] - 2026-11-16
 
 ### Added
