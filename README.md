@@ -10,7 +10,7 @@
 
 Multi-tier format-identification for disk images and directory trees. Pure Python 3.11+ stdlib. Zero third-party runtime dependencies.
 
-Given a path, `detect()` returns a `ScanResult`: `title`, `platform` (a slug such as `ps2`), `platform_name` (the DAT system name of an index match), `confidence` (0.0-1.0), a `reason`, optional `requires_install`/`requires_extraction` flags, and `warnings`, plus a `status`, `method` and `authoritative` flag that say how to read it (see [Result contract](#result-contract)). It never raises. A garbage or unreadable path returns `confidence=0.0` with an explanatory reason instead of an exception.
+Given a path, `detect()` returns a `ScanResult`: `title`, `platform` (a slug such as `ps2`), `platform_name` (the DAT system name of an index match), `confidence` (0.0-1.0), a `reason`, a `requires_extraction` flag, and `warnings`, plus a `status`, `method` and `authoritative` flag that say how to read it (see [Result contract](#result-contract)). It never raises. A garbage or unreadable path returns `confidence=0.0` with an explanatory reason instead of an exception.
 
 Originally built for [Peach 1UP](https://github.com/rymorrisj/peach_1up), an emulator orchestration platform for retro media preservation. Extracted into a standalone package to help others do the same.
 
@@ -95,14 +95,10 @@ flowchart TD
     DirHeur -- "depth-2 scan (DOS tools, .WAD,<br/>split archives, .BAT, DOS-only exts)" --> DirR4["platform=dos, 0.5-0.6"]
     DirHeur -- "nothing matched" --> DirR5["confidence=0.0"]
 
-    ExtOnly & GdCdi & IsoR1 & IsoR1b & IsoR2 & IsoR3 & IsoR4 & IsoAmb & IsoR5 & IsoR6 & IsoFb & BinBranch & CueBranch & ChdBranch & ImgBranch & ExeBranch & NoSig & AutoR & DirR3 & DirR4 & DirR5 --> Stamp
-
-    Stamp["_compute_requires_install(path, result.platform)<br/>sets ScanResult.requires_install"] --> Final(["ScanResult returned to caller<br/>(detect() wraps all of this in try/except,<br/>any unexpected error -&gt; confidence=0.0)"])
+    ExtOnly & GdCdi & IsoR1 & IsoR1b & IsoR2 & IsoR3 & IsoR4 & IsoAmb & IsoR5 & IsoR6 & IsoFb & BinBranch & CueBranch & ChdBranch & ImgBranch & ExeBranch & NoSig & AutoR & DirR3 & DirR4 & DirR5 --> Final(["ScanResult returned to caller<br/>(detect() wraps all of this in try/except,<br/>any unexpected error -&gt; confidence=0.0)"])
 ```
 
 PE parsing (`.exe` files and `AUTORUN.INF` targets) is handled by `exe_detect.detect_exe()` and `directory_detect._detect_from_pe()`, which both delegate the header classification (MZ/PE checks, `Subsystem` gate, `MajorOperatingSystemVersion` split) to a shared `exe_detect._classify_pe_header()` helper; only the reason text they build from it differs. `test_directory_detect.py` pins that the two stay in agreement.
-
-`_compute_requires_install()` in `detector.py` runs after platform detection and only sets `requires_install` when `platform == "dos"`. A DOS-era `.iso` or `.cue` is always flagged. A DOS-era `.img` is flagged only when it is under 2 MiB. A DOS-era `.bin` is never flagged, even though its `.cue` would be. A directory is flagged when it has at least one root-level `.exe`, `.com` or `.bat`, and every one of them is on the blocklist in `utils/blocklist.py`.
 
 ## Usage
 
@@ -119,7 +115,7 @@ elif scan.status == "ambiguous":   # no platform, but scan.candidates lists the 
     ...
 else:                              # container_only | unsupported | no_signal | error
     ...  # scan.reason, scan.warnings, scan.issues
-# scan.requires_install, scan.requires_extraction apply whatever the status
+# scan.requires_extraction applies whatever the status
 
 result = verify(Path("game.iso"), expected_sha1="...")
 result.status  # "matched" | "mismatched" | "not_in_index" | "unchecked"
@@ -135,19 +131,19 @@ hashes.sha1, hashes.md5, hashes.crc32
 
 ### Result contract
 
-Use `status` and `authoritative`, not "is `platform` None", to interpret a `ScanResult`. `platform`, `confidence`, `reason` and `warnings` are unchanged: `platform` still carries guesses (a `.img` under 800 MiB as `dos` at 0.35, extension-only matches at 0.5 to 0.7, a CHD GD-ROM tag as `dreamcast`, an exact CHD filename-title match at 0.40, a lone crc32 hit at 0.35 or md5 hit at 0.45, a CHD header hash claim at 0.45 when no tag was found; with a tag the claim adds only evidence and `CLAIM_UNVERIFIED`), but nothing derives a platform from a CHD's logical size, and a PlayStation disc whose `SYSTEM.CNF` cannot be read is `ambiguous` between `ps1` and `ps2`, never silently `ps1`. The new fields are keyword-only with defaults, so positional construction of `ScanResult` still works.
+Use `status` and `authoritative`, not "is `platform` None", to interpret a `ScanResult`. `platform` also carries guesses (a `.img` under 800 MiB as `dos` at 0.35, extension-only matches at 0.5 to 0.7, a CHD GD-ROM tag as `dreamcast`, an exact CHD filename-title match at 0.40, a lone crc32 hit at 0.35 or md5 hit at 0.45, a CHD header hash claim at 0.45 when no tag was found; with a tag the claim adds only evidence and `CLAIM_UNVERIFIED`), but nothing derives a platform from a CHD's logical size, and a PlayStation disc whose `SYSTEM.CNF` cannot be read is `ambiguous` between `ps1` and `ps2`, never silently `ps1`. The fields after `warnings` are keyword-only with defaults.
 
 | `status` | `platform` | Meaning |
 |---|---|---|
 | `identified` | set | Determined from proof; `authoritative` is True. |
-| `guess` | set | **Transitional.** Set from a heuristic (extension, directory marker, PE OS version, volume label, XDVDFS root file name, CHD GD-ROM tag, CHD title match, CHD header hash claim, md5 or crc32 hit). Exists only because `platform` still carries guesses, and will be removed once it stops doing so. |
+| `guess` | set | Set from a heuristic (extension, directory marker, PE OS version, volume label, XDVDFS root file name, CHD GD-ROM tag, CHD title match, CHD header hash claim, md5 or crc32 hit). Confirm it before relying on it. |
 | `ambiguous` | None | The signal narrows to a few platforms, listed in `candidates`. |
 | `container_only` | None | Container or filesystem confirmed (`iso9660`, `xdvdfs`, `chd`, `chd_cd`, `chd_dvd`, `bin_cue`), but no platform. For a CD or DVD CHD the possible platforms are in `candidates`. |
 | `unsupported` | None | Recognised but not mapped to a platform (`.nds`, an index entry with no platform, a path that is neither file nor directory). |
 | `no_signal` | None | Nothing usable found. |
 | `error` | None | The input could not be examined (missing path, read or parse error, the `detect()` catch-all). |
 
-`authoritative` is True only for a sha1 index hit on a non-CHD file's own bytes and a platform-unique magic signature (Dreamcast IP.BIN, N64, iNES). A CHD header `rawsha1` hit is a claim, not proof: the header is forgeable and is not checked against the hunks, so it is `guess`. An md5 or crc32 hit is corroboration only, so it is `guess` too, and it counts only when the index entry records a size equal to the file's. The published index records no sizes yet, so with it these two tiers never match. A `SYSTEM.CNF` read from an ISO 9660 root with a `BOOT2` key (ps2) or a `BOOT` key (ps1) is authoritative (strict key match: the key must be exactly `BOOT2` or `BOOT`, and a missing, empty or garbage file names no platform). Everything else is not authoritative, including XDVDFS (the platform comes from a root file name, `DEFAULT.XBE` or `DEFAULT.XEX`, not from the file's contents), PS3_DISC.SFB by name, the CHD GD-ROM tags (also used by NAOMI GD-ROMs), a CHD title match, and `SYSTEM.CNF` read from a raw `.bin` or a directory (their results are `guess` for now). It is always False when `platform` is None.
+`authoritative` is True only for a sha1 index hit on a non-CHD file's own bytes and a platform-unique magic signature (Dreamcast IP.BIN, N64, iNES). A CHD header `rawsha1` hit is a claim, not proof: the header is forgeable and is not checked against the hunks, so it is `guess`. An md5 or crc32 hit is corroboration only, so it is `guess` too, and it counts only when the index entry records a size equal to the file's. A `SYSTEM.CNF` read from an ISO 9660 root with a `BOOT2` key (ps2) or a `BOOT` key (ps1) is authoritative (strict key match: the key must be exactly `BOOT2` or `BOOT`, and a missing, empty or garbage file names no platform). Everything else is not authoritative, including XDVDFS (the platform comes from a root file name, `DEFAULT.XBE` or `DEFAULT.XEX`, not from the file's contents), PS3_DISC.SFB by name, the CHD GD-ROM tags (also used by NAOMI GD-ROMs), a CHD title match, and `SYSTEM.CNF` read from a raw `.bin` or a directory (their results are `guess`). It is always False when `platform` is None.
 
 Other fields, all defaulted:
 
@@ -155,7 +151,7 @@ Other fields, all defaulted:
 - `container`: `iso9660`, `xdvdfs`, `bin_cue`, `chd` (no recognised media tag, or an unsupported header version), `chd_cd` (CHT2, CHTR or CHCD tag), `chd_dvd` (DVD tag) or `chd_gd` (CHGD or CHGT tag) when confirmed, else None.
 - `candidates`: `Candidate(platform, tier, evidence)` tuples for `ambiguous` results and for `container_only` results where the container narrows the platforms (a CD or DVD CHD, an XDVDFS volume with no or both executables).
 - `evidence`: short stable codes for the specific signals, such as `pvd_volume_label_keyword`.
-- `issues`: `Issue(code, message)` tuples, for example `INDEX_UNAVAILABLE` (the hash tier did not run), `POINTER_REJECTED`, `UNEXPECTED_ERROR`, and the `IssueCode` members `CLAIM_UNVERIFIED`, `HASH_WEAK` (platform from an md5 or crc32 hit alone), `CONFLICTING_EVIDENCE` (a hash hit named another platform than the structure; the structure wins), `WRONG_PLATFORM` (string value `WRONG_ERA`), `AMBIGUOUS_CONTAINER` (several candidate platforms matched a CHD's title), `UNSUPPORTED_LAYOUT` (a recognised container layout that is not parsed, such as a full XGD image), `CHD_VERSION_UNSUPPORTED` (only CHD header version 5 is read), `CHD_HEADER_INVALID` (a v5 header whose length field is not 124: `container_only`, no platform) and `CHD_HEADER_TRUNCATED` (the header ends before a field that is needed). `warnings` is still filled in as before.
+- `issues`: `Issue(code, message)` tuples, for example `INDEX_UNAVAILABLE` (the hash tier did not run), `POINTER_REJECTED`, `UNEXPECTED_ERROR`, and the `IssueCode` members `CLAIM_UNVERIFIED`, `HASH_WEAK` (platform from an md5 or crc32 hit alone), `CONFLICTING_EVIDENCE` (a hash hit named another platform than the structure; the structure wins), `WRONG_PLATFORM`, `AMBIGUOUS_CONTAINER` (several candidate platforms matched a CHD's title), `UNSUPPORTED_LAYOUT` (a recognised container layout that is not parsed, such as a full XGD image), `CHD_VERSION_UNSUPPORTED` (only CHD header version 5 is read), `CHD_HEADER_INVALID` (a v5 header whose length field is not 124: `container_only`, no platform) and `CHD_HEADER_TRUNCATED` (the header ends before a field that is needed). `warnings` is still filled in as before.
 - `platform_hint`: a platform the signal points at when `platform` and `platform_name` are not set (for example `Nintendo DS` for `.nds`).
 
 `Status`, `Method`, `Tier` and `IssueCode` are `StrEnum`s, so `scan.status == "guess"` works. Constructing a `ScanResult` with contradictory values (a platform-less result marked authoritative, a platform with a status other than `identified`/`guess`) raises `ValueError`.
@@ -172,11 +168,11 @@ Other fields, all defaulted:
 | `weak` | above 0.0 to below 0.5 |
 | `none` | 0.0 (or below, or NaN) |
 
-`ClassifyResult` keeps its statuses and existing fields, and adds keyword-only `matched_platform` (platform of the matched index entry, or for `mismatch` the platform of the matched title: the supplied platform is searched first, and `WRONG_ERA` is reported, with `matched_platform` set to the other platform, only when the supplied platform has no title match at or above the threshold and another platform does), `hash_kind` (`sha1`, `chd_rawsha1`, `md5`, `crc32`, or None) and `issues` (`HASH_FAILED`, `INDEX_UNAVAILABLE`, `INDEX_MISSING`, `CHD_VERSION_UNSUPPORTED`, `CHD_RAWSHA1_MISSING`, `CLAIM_UNVERIFIED`, `WRONG_ERA`). `matched_title` is still set only for `mismatch`. `VerifyResult` gains the status `unchecked` and a keyword-only `issues` (`INDEX_UNAVAILABLE`, `INDEX_MISSING`). `caution` from an md5 or crc32 match needs an entry of the supplied platform with a recorded size equal to the file's. A CHD whose header version is not 5 is `unchecked` with `CHD_VERSION_UNSUPPORTED`. See [Hash index](#hash-index) for what `unchecked` means.
+`ClassifyResult` keeps its statuses and existing fields, and adds keyword-only `matched_platform` (platform of the matched index entry, or for `mismatch` the platform of the matched title: the supplied platform is searched first, and `WRONG_PLATFORM` is reported, with `matched_platform` set to the other platform, only when the supplied platform has no title match at or above the threshold and another platform does), `hash_kind` (`sha1`, `chd_rawsha1`, `md5`, `crc32`, or None) and `issues` (`HASH_FAILED`, `INDEX_UNAVAILABLE`, `INDEX_MISSING`, `CHD_VERSION_UNSUPPORTED`, `CHD_RAWSHA1_MISSING`, `CHD_NOT_COMPARABLE`, `CLAIM_UNVERIFIED`, `WRONG_PLATFORM`). `matched_title` is still set only for `mismatch`. `VerifyResult` gains the status `unchecked` and a keyword-only `issues` (`INDEX_UNAVAILABLE`, `INDEX_MISSING`). `caution` from an md5 or crc32 match needs an entry of the supplied platform with a recorded size equal to the file's. A CHD is `unchecked` whenever its header hash cannot be compared with the index: header version not 5 (`CHD_VERSION_UNSUPPORTED`), a CD or GD-ROM image or no recognised media tag (`CHD_NOT_COMPARABLE`), or no embedded hash (`CHD_RAWSHA1_MISSING`). Redump hashes discs per track, while a CD header hash covers the whole image with subcode and padding, so the two can never be equal. Only a DVD CHD can be a `mismatch`. See [Hash index](#hash-index) for what `unchecked` means.
 
 ### Public API
 
-Twenty-one names are exported from `__init__.py`. Everything else is internal.
+Twenty-one names are exported from `__init__.py`. Every module that is public defines `__all__`; anything not listed in one is internal.
 
 | Name | Signature | Notes |
 |---|---|---|
@@ -194,6 +190,17 @@ Twenty-one names are exported from `__init__.py`. Everything else is internal.
 | `HashKind` | `Literal["sha1", "chd_rawsha1", "md5", "crc32"]` | `ClassifyResult.hash_kind`'s value space |
 | `tier_for_confidence` | `(confidence) -> Tier` | The confidence to `Tier` mapping |
 
+### Stability
+
+formatscout follows [Semantic Versioning](https://semver.org/). These are public API, and removing, renaming or changing the meaning of one needs a new major version:
+
+- the names in each `__all__`, their parameters and the result fields;
+- the string values of `platform`, `status`, `method`, `Tier`, `IssueCode`, `hash_kind` and `container`;
+- the environment variables `FORMATSCOUT_INDEX_PATH` and `FORMATSCOUT_OFFLINE`, and the default cache path;
+- the index file format: an object keyed by lowercase sha1, whose entries have `title`, `platform_name`, `platform`, `source`, `md5`, `crc32` and `size`.
+
+A minor version may add names, keyword-only fields, index keys, platforms, methods, containers and issue codes, so handle values you do not know. It may also improve detection, which can change the result or confidence for a given file, move to a newer published index, or drop a Python version that has reached end of life. A new `status` value needs a major version. The text of `reason`, `warnings`, issue messages and log lines, and the `evidence` codes, can change in any release.
+
 ## Supported platforms
 
 Detection logic (tiers 2-5) covers **PS1, PS2, PS3, Xbox, Xbox 360, Dreamcast, N64, NES, SNES, DOS, Windows 95, Windows 98, and Windows XP**.
@@ -206,13 +213,13 @@ The hash index (`hash_index.json`, cached at `~/.formatscout/`) has confirmed en
 ```json
 "c8a6337da7fd0b4c75f6375a79e4eea9f4da08fd": {
     "title": "Mortal Kombat Gold (Europe)",
-    "platform": "Sega - Dreamcast",
-    "era": "dreamcast"
+    "platform_name": "Sega - Dreamcast",
+    "platform": "dreamcast"
 }
 ```
 </details>
 
-**IBM PC compatible** DATs parse and index cleanly but have no `_PLATFORM_MARKERS` mapping. Redump's PC category covers DOS/Win95/98/XP under one platform-name string, so mapping to a specific platform needs a per-title resolution strategy that doesn't exist yet. These entries index with `era: null` (the index file keeps `era` as its key for the platform slug) by design, not as an error:
+**IBM PC compatible** DATs parse and index cleanly but have no `_PLATFORM_MARKERS` mapping. Redump's PC category covers DOS/Win95/98/XP under one platform-name string, so mapping to a specific platform needs a per-title resolution strategy that doesn't exist yet. These entries index with `platform: null` by design, not as an error:
 
 <details>
 <summary><b>Click to view example of an <code>IBM PC compatible</code> entry</b></summary>
@@ -220,8 +227,8 @@ The hash index (`hash_index.json`, cached at `~/.formatscout/`) has confirmed en
 ```json
 "35e032ca9a5efa0cdc9b98df342351fc4b6e3714": {
     "title": "Nintendo 64 Roku Yon Total Pack for OS2.0J (Japan) (Nintendo 64 Integrated Online Manual)",
-    "platform": "IBM - PC compatible",
-    "era": null,
+    "platform_name": "IBM - PC compatible",
+    "platform": null,
     "source": "IBM - PC compatible - Datfile (58837) (2026-06-15 06-43-57)",
     "md5": "a344a91cb48ec6e647b2c2b66d464c16",
     "crc32": "d09bab04"
@@ -233,7 +240,7 @@ The hash index (`hash_index.json`, cached at `~/.formatscout/`) has confirmed en
 
 ## Hash index
 
-Tier 1 and `classify()`/`verify()` read a hash index (`hash_index.json`, about 88 MB). It is not bundled in the installed package.
+Tier 1 and `classify()`/`verify()` read a hash index (`hash_index.json`, about 94 MB). It is not bundled in the installed package.
 
 **Which file is read.** First match wins:
 
@@ -243,7 +250,7 @@ Tier 1 and `classify()`/`verify()` read a hash index (`hash_index.json`, about 8
 
 The home directory is looked up only when the default is needed, never at import. If it cannot be determined (and neither 1 nor 2 applies) the index counts as unavailable, see below.
 
-**Only the default cache is managed.** If that file is missing it is downloaded on first use, over https only, size-capped, verified against a hardcoded sha256 and installed atomically together with a `hash_index.json.meta` sidecar (sha256, size, mtime, source URL) recording that this code downloaded it. Every read of that file hashes the bytes it is about to parse and compares them with the pin. On a mismatch, a file with the sidecar is moved aside (`hash_index.json.corrupt`, then `.corrupt.1` to `.corrupt.5`, never overwriting an earlier copy) and re-downloaded. One without the sidecar is left in place and raises `IndexIntegrityError`. A file at any other path is yours: it gets only the size cap (256 MiB) and a JSON validity check at first use, is never downloaded to, pin-checked or moved, and a sidecar next to it is ignored. A missing file at a non-default path does not raise: `classify()` and `verify()` treat it as an empty index, `detect()` skips the hash tier, and all three add an `INDEX_MISSING` issue.
+**Only the default cache is managed.** If that file is missing it is downloaded on first use, over https only, size-capped, verified against a hardcoded sha256 and installed atomically together with a `hash_index.json.meta` sidecar (sha256, size, mtime, source URL) recording that this code downloaded it. Every read of that file hashes the bytes it is about to parse and compares them with the pin. On a mismatch, a file with the sidecar is moved aside (`hash_index.json.corrupt`, then `.corrupt.1` to `.corrupt.5`, never overwriting an earlier copy) and re-downloaded. A file without the sidecar that is not the pinned index is refused on purpose: it is left in place and raises `IndexIntegrityError`, whose message names the two supported options, `index_path=` and `FORMATSCOUT_INDEX_PATH`. The only exception is an index published for an earlier version, which is replaced by the current one. A file at any other path is yours: it gets only the size cap (256 MiB) and a JSON validity check at first use, is never downloaded to, pin-checked or moved, and a sidecar next to it is ignored. A missing file at a non-default path does not raise: `classify()` and `verify()` treat it as an empty index, `detect()` skips the hash tier, and all three add an `INDEX_MISSING` issue.
 
 **Implicit download is on by default.** The first `detect()`, `classify()` or `verify()` with no index in place downloads one. To avoid that, set `FORMATSCOUT_OFFLINE=1` (no download is ever attempted, an existing index is still used), point `index_path=` or `FORMATSCOUT_INDEX_PATH` at your own file, or call `ensure_index()` yourself at a time and with a timeout of your choosing. After a failed download no new attempt is made for 5 minutes (also across processes).
 
@@ -263,7 +270,7 @@ except IndexUnavailable:      # offline mode, backoff, failed or capped download
 - For the default cache it downloads when needed, as above. For any other path (explicit or from the environment) it only validates the file and raises `IndexUnavailable` if it is missing; it never downloads to it.
 - `force=True` re-downloads even when a valid index exists, and skips the 5 minute backoff (never `FORMATSCOUT_OFFLINE`). The new file is downloaded and verified before anything is touched, so a failed refresh changes nothing. An unmodified copy of an earlier download is then replaced atomically; any other file at the default cache path, including an index you built there yourself, is moved aside to `.corrupt` (or the next free `.corrupt.N`) instead of being overwritten, and if all six names are taken the refresh fails and the file stays. For a non-default path, `force` just drops that path's in-process parse cache and re-validates the file.
 - `timeout` is the per-socket-operation timeout in seconds (default 30; a whole download is also limited to 600 s). `max_bytes` is the download size cap (default 128 MiB) and, for a path other than the default cache, an extra size cap checked on the file size. The 256 MiB load cap always applies, so `max_bytes` can only lower it.
-- The process keeps at most one parsed index (a real one is ~88 MB on disk and several times that as Python objects). Using a different index path, or a rebuilt file, replaces the previous one once the new file has parsed (a failed load keeps the working entry), so peak memory is about two parsed indexes while a replacement loads, and alternating between two index paths re-parses on every switch. Use one path per process for the hot path.
+- The process keeps at most one parsed index (a real one is ~94 MB on disk and several times that as Python objects). Using a different index path, or a rebuilt file, replaces the previous one once the new file has parsed (a failed load keeps the working entry), so peak memory is about two parsed indexes while a replacement loads, and alternating between two index paths re-parses on every switch. Use one path per process for the hot path.
 - `IndexUnavailable` is an `OSError` (not a `FileNotFoundError`); `IndexIntegrityError` is a subclass, so one `except IndexUnavailable` covers every index failure. The original cause is chained as `__cause__`.
 
 **When the index is unavailable.** `detect()` still never raises: it skips the hash tier, appends a `hash index unavailable: ...; heuristics only` warning and an `INDEX_UNAVAILABLE` issue (same message) to the result. `classify()` and `verify()` return `status="unchecked"` with an `INDEX_UNAVAILABLE` issue instead of raising, keeping `computed_sha1` (the file did hash). Check the issue code to tell this from `classify()`'s other `unchecked` case, `HASH_FAILED` (the file itself could not be read, `computed_sha1` is None). Pass `strict=True` to get `IndexUnavailable` raised instead. `verify()` still lets an unreadable input file raise `OSError`.
@@ -277,7 +284,7 @@ python -m formatscout.hashing.build_index \
     --dats <directory-of-dat-files> [--output <path>] [--rebuild]
 ```
 
-Manual process, no ingestion automation. Sourced from [Redump](http://redump.org/), [No-Intro](https://datomatic.no-intro.org/), and [TOSEC](https://www.tosecdev.org/). Only records with a `sha1` value get indexed. MD5/CRC32-only entries parse without error but contribute zero rows. The run logs a skipped-record count, so this isn't silent. `build_index`'s default `--output` is still `formatscout/hashing/hash_index.json` inside the package directory. The runtime never reads that path by default, so a locally built index is not used by `detect()`, `classify()` or `verify()` until you point them at it. The run ends by printing the path the runtime reads and how to use the result: set `FORMATSCOUT_INDEX_PATH` or pass `index_path=`. Entries record the DAT's file size, which the md5 and crc32 tiers need; use `--rebuild` to add sizes to an index built before 0.3.0. See [Hash index](#hash-index).
+Manual process, no ingestion automation. Sourced from [Redump](http://redump.org/), [No-Intro](https://datomatic.no-intro.org/), and [TOSEC](https://www.tosecdev.org/). Only records with a `sha1` value get indexed. MD5/CRC32-only entries parse without error but contribute zero rows. The run logs a skipped-record count, so this isn't silent. `build_index`'s default `--output` is `formatscout/hashing/hash_index.json` inside the package directory. The runtime never reads that path by default, so a locally built index is not used by `detect()`, `classify()` or `verify()` until you point them at it. The run ends by printing the path the runtime reads and how to use the result: set `FORMATSCOUT_INDEX_PATH` or pass `index_path=`. Entries record the DAT's file size, which the md5 and crc32 tiers need; use `--rebuild` for an index built before 1.0.0, whose format is refused. See [Hash index](#hash-index).
 
 DAT files are third-party, untrusted input. `dat_parser.parse_dat()` rejects any DAT whose DOCTYPE has an internal subset, the only place an XML entity can be declared, before `ElementTree` sees it. Real Logiqx/Redump/No-Intro external DOCTYPEs are unaffected. The index write is atomic, a temp file plus `os.replace()`, so an interrupted run leaves the previous index intact.
 
@@ -290,7 +297,7 @@ DAT files are third-party, untrusted input. `dat_parser.parse_dat()` rejects any
 - `detect()` never raises for an input path (an `index_path` of the wrong type or an empty string is a programming error and raises `TypeError`/`ValueError`). An unusable index (a failed or suppressed download: network error, timeout, size cap, sha256 mismatch, a recent failure within the 5 minute retry backoff, or `FORMATSCOUT_OFFLINE=1`; an oversized, corrupt or unreadable `hash_index.json`; or no home directory for the default location) does not raise from `detect()`, `classify()` or `verify()`: `detect()` logs a warning, adds a `hash index unavailable: ...; heuristics only` warning and an `INDEX_UNAVAILABLE` issue, and continues without the hash tier, while `classify()` and `verify()` return `status="unchecked"` with an `INDEX_UNAVAILABLE` issue. `strict=True` makes them raise `IndexUnavailable` (an `OSError`, original error chained as `__cause__`) instead. `classify()` also returns `unchecked` with `HASH_FAILED` for an `OSError` while hashing the file. A missing index file at a custom path is still treated as an empty index, with an `INDEX_MISSING` issue. `verify()` and `hash_file()` let read errors on the input file propagate.
 - Size thresholds use different units by design. The ISO fallback boundary is binary 4 GiB. The PS1/PS2 candidate ordering in `detect_from_pvd()` uses decimal 4.7GB, matching how disc capacities are usually quoted. Size only orders or proposes candidate platforms; it never decides a platform.
 - `requires_extraction` is only set when an XDVDFS volume is positively identified at an XGD game-partition offset (never from size). Callers run their own conversion tooling, such as extract-xiso. This package only detects the need.
-- `hash_index.json` is not bundled in the installed distribution. It is downloaded once on first hash lookup (this implicit download is the default in this release), verified against a hardcoded sha256, and cached under `~/.formatscout/` together with a `hash_index.json.meta` sidecar. The file is checked against the pin on every read. That first run requires network access unless you supply an index (`index_path=`, `FORMATSCOUT_INDEX_PATH`) or call `ensure_index()` earlier; with `FORMATSCOUT_OFFLINE=1` no download is attempted. See [Hash index](#hash-index).
+- `hash_index.json` is not bundled in the installed distribution. It is downloaded once on first hash lookup (the default), verified against a hardcoded sha256, and cached under `~/.formatscout/` together with a `hash_index.json.meta` sidecar. The file is checked against the pin on every read. That first run requires network access unless you supply an index (`index_path=`, `FORMATSCOUT_INDEX_PATH`) or call `ensure_index()` earlier; with `FORMATSCOUT_OFFLINE=1` no download is attempted. See [Hash index](#hash-index).
 
 ## Backlog
 

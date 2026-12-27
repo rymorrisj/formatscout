@@ -6,7 +6,11 @@ from .index_errors import INDEX_UNAVAILABLE, IndexUnavailable
 from .index_path import coerce_index_path, resolve_index_path
 from .result import ClassifyResult, HashKind, Issue, IssueCode
 from .utils.text import one_line
-from .validators.chd_validator import detect_chd_platform, extract_embedded_sha1, unsupported_version
+from .validators.chd_validator import (
+    detect_chd_platform,
+    extract_embedded_sha1,
+    unsupported_version,
+)
 
 __all__ = ["classify"]
 

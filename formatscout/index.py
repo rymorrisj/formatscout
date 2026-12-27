@@ -11,8 +11,8 @@ import os
 from pathlib import Path
 
 from .hashing import hash_lookup as _hash_lookup
-from .index_errors import INDEX_UNAVAILABLE, IndexIntegrityError, IndexUnavailable
-from .index_path import INDEX_PATH_ENV, resolve_index_path
+from .index_errors import IndexIntegrityError, IndexUnavailable
+from .index_path import resolve_index_path
 
 __all__ = ["IndexIntegrityError", "IndexUnavailable", "ensure_index"]
 
@@ -31,7 +31,7 @@ def ensure_index(
     hash_index.json``. On success the file is on disk and passed the checks
     below, but it has NOT been parsed and nothing is cached in this process:
     the first detect()/classify()/verify() on the path parses it (a real index
-    is ~88 MB on disk and several times that in memory), so ensure_index() is
+    is ~94MB on disk and several times that in memory), so ensure_index() is
     cheap to call and cannot itself exhaust memory.
 
     What it checks: the file exists (downloaded first, for the default

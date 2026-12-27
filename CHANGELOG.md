@@ -5,40 +5,58 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.0] - 2026-12-26
+## [1.0.0] - 2026-12-26
+
+First stable release. The README's Stability section says what counts as breaking.
 
 ### Changed
-- **Breaking:** `era` is now `platform` across the public API: `ScanResult.platform`,
-  `Candidate.platform`, `classify(platform=)`, `ClassifyResult.matched_platform`,
-  the `Platform` type and `IssueCode.WRONG_PLATFORM`. There are no aliases.
-  Emitted values (`ps1`, `win98`, ...) are the same, and the issue code string
-  is still `WRONG_ERA`.
+- **Breaking:** `era` is now `platform` everywhere: `ScanResult.platform`,
+  `Candidate.platform`, `classify(platform=)`, `ClassifyResult.matched_platform`
+  and the `Platform` type. The issue code `WRONG_ERA` is now `WRONG_PLATFORM`,
+  name and string. There are no aliases. Platform values (`ps1`, `win98`, ...)
+  are the same.
 - **Breaking:** the old `ScanResult.platform`, the DAT system name of an index
   match such as `Sega - Dreamcast`, is now `ScanResult.platform_name`.
-- The index file format is unchanged and keeps its `era` and `platform` keys.
+- **Breaking:** the index file format uses the same names. The key `era` is now
+  `platform`, and the old `platform` key is now `platform_name`. An index in the
+  old format is refused with `IndexIntegrityError`: rebuild it with
+  `build_index --rebuild`.
+- **Breaking:** the default cache, `~/.formatscout/hash_index.json`, accepts only
+  the pinned index. Any other file there is left in place and raises
+  `IndexIntegrityError`, and `build_index` refuses to write there. This is
+  intended. To use your own index, pass `index_path=` or set
+  `FORMATSCOUT_INDEX_PATH`. This supersedes the 0.1.4 behavior.
+- The published index is now `full_hash_v0.2.0`, built from the same DATs as
+  before with file sizes and the new keys. An index downloaded by an earlier
+  version is replaced on first use, a download of about 94 MB.
+- An md5 or crc32 match counts only when the index entry records a size equal to
+  the file's and, in `classify()`, belongs to the supplied platform.
+- `IssueCode` now has every issue code. The strings are unchanged.
+- The status `guess` is permanent. It was documented as transitional.
 - `detect()` and `verify()` add an `INDEX_MISSING` issue when a custom index file
   does not exist, as `classify()` already did.
-- `build_index` records each file's size.
+- Public modules define `__all__`.
 - Releases are built, attested and published by GitHub Actions. Python 3.14 is
   tested.
+
+### Removed
+- **Breaking:** `ScanResult.requires_install` and the installer blocklist behind
+  it. Whether something needs installing is for the caller to decide.
+  `requires_extraction` stays, and is now the sixth positional field.
+
+### Fixed
+- `classify()` returns `unchecked` instead of a possible `mismatch` from the title
+  for a CHD whose header hash cannot be compared with the index: any CD or
+  GD-ROM CHD and one with no recognised media tag (`CHD_NOT_COMPARABLE`), a
+  header version other than 5 (`CHD_VERSION_UNSUPPORTED`), or no embedded hash
+  (`CHD_RAWSHA1_MISSING`).
 
 ### Security
 - The default cached index is checked against the pinned sha256 on every read,
   using the same bytes that are parsed. Before, a file that kept its size and
   mtime was trusted, and one without a download record was never checked.
-- The default cache accepts only the pinned index. Any other file there without
-  a download record is left in place and raises `IndexIntegrityError`, and
-  `build_index` refuses to write there. Use `FORMATSCOUT_INDEX_PATH` or
-  `index_path=` for your own index. This supersedes the 0.1.4 behavior.
 - A DAT whose DOCTYPE has an internal subset is refused by expat before parsing.
   The earlier text scan missed UTF-16 files and a `]` inside a quoted identifier.
-
-### Fixed
-- `classify()` returns `unchecked` with `CHD_VERSION_UNSUPPORTED` for a CHD whose
-  header version is not 5, instead of a possible `mismatch` from its title.
-- An md5 or crc32 match counts only when the index entry records a size equal to
-  the file's and, in `classify()`, belongs to the supplied platform. The published
-  index has no sizes yet, so these tiers do not match with it.
 
 ## [0.2.0] - 2026-11-16
 

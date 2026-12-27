@@ -22,7 +22,8 @@ from formatscout.magic import magic_detect
 from formatscout.result import (
     Candidate,
     ClassifyResult,
-    Issue, IssueCode,
+    Issue,
+    IssueCode,
     Method,
     ScanResult,
     Status,

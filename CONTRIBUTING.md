@@ -1,6 +1,6 @@
 # Contributing
 
-formatscout is alpha software. This is a short practical guide, not a formal governance document.
+This is a short practical guide, not a formal governance document.
 
 ## Bugs and detection gaps
 
@@ -24,12 +24,20 @@ Include a sample of the DAT's `<header><name>` text in your PR description so th
 
 `_PLATFORM_MARKERS` matches on substrings of that `<name>` text, most-specific first (see the ordering comment above it in `dat_parser.py`). A new platform string needs its own entry in that list, and the entry has to sit above any more general string it's a substring of (the same way `"playstation 3"` sits above the bare `"playstation"` marker).
 
+## Stability
+
+The README's Stability section lists what is public API. In short: removing or renaming a public name, field, string value (platform, status, method, issue code, container) or index key is breaking and needs a new major version. Adding one is a minor version, except a new `status` value. Keep new result fields keyword-only, give every new public module an `__all__`, and add new issue codes to `IssueCode`.
+
+When the pinned index changes, publish the new asset under the next `full_hash_v` tag, update `_INDEX_DOWNLOAD_URL` and `_INDEX_SHA256` in `formatscout/hashing/hash_lookup.py`, and add the previous size and sha256 to `_OLD_DOWNLOADS`.
+
 ## Releasing
 
 Releases are published by `.github/workflows/release.yml` through PyPI trusted publishing. There is no API token and nothing is uploaded by hand.
 
 1. Set the version in `pyproject.toml`, `formatscout/__init__.py` and `uv.lock`, add the `CHANGELOG.md` entry, and merge to `main`.
-2. Tag that commit `v<version>` and push the tag.
+2. Make sure the index release named in `hash_lookup.py` exists. The release workflow fails without it.
+3. Dry run: start the Release workflow by hand on `main`. It runs everything except the publish job.
+4. Tag that commit `v<version>` and push the tag.
 
 Hash index releases use tags that start with `full_hash_` and must never start with `v`.
 

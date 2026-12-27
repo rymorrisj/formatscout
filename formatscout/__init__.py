@@ -22,7 +22,7 @@ from .verify import verify
 
 # Kept in sync by hand with [project].version in pyproject.toml. The dist check
 # in .github/check_dists.py fails when they differ.
-__version__ = "0.3.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "detect", "ScanResult", "verify", "VerifyResult", "classify", "ClassifyResult",

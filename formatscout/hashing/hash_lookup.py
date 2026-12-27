@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 _CHUNK = 65536
 
-# hash_index.json is not shipped in the built distribution (it's ~88MB), so
+# hash_index.json is not shipped in the built distribution (it's ~94MB), so
 # it is downloaded on first use and cached locally instead. See
 # _fetch_default_index().
 #
@@ -79,7 +79,7 @@ _last_fetch_failure: float | None = None
 _failure_logged_at: float | None = None
 
 # (path, size, mtime_ns) -> "managed" for default-cache files already examined
-# in this process, so the sidecar is read (and at most the ~88MB file hashed)
+# in this process, so the sidecar is read (and at most the ~94MB file hashed)
 # once per file version, not once per call. managed=True means the file
 # carries a valid provenance sidecar (we downloaded it, so it may be
 # quarantined if bad); False means user-supplied (never quarantined).
@@ -100,7 +100,7 @@ _QUARANTINE_SLOTS = 6
 
 # The parsed index of the one path used most recently: {index_path: (mtime,
 # sha1_index, md5_index, crc32_index)}. Holds at most ONE entry, because a parsed
-# real index is ~88MB on disk and several times that as Python objects. The
+# real index is ~94MB on disk and several times that as Python objects. The
 # previous entry is kept until its replacement has parsed successfully and is
 # dropped only then, so a failed or oversized load never costs the entry that
 # still works; the price is that two parsed indexes are alive at once while a
